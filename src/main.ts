@@ -1,5 +1,7 @@
 import { Notice, Plugin } from "obsidian";
 import { StoryIndex } from "./model/index";
+import { NewChapterModal } from "./modals/newChapter";
+import { SceneBreakModal } from "./modals/sceneBreak";
 import {
 	DEFAULT_SETTINGS,
 	StoryLoomSettingTab,
@@ -16,6 +18,24 @@ export default class StoryLoomPlugin extends Plugin {
 
 		this.index = new StoryIndex(this.app, () => this.settings);
 		this.registerIndexEvents();
+
+		this.addCommand({
+			id: "new-chapter",
+			name: "New chapter",
+			callback: () => new NewChapterModal(this.app, this.settings, this.index).open(),
+		});
+
+		this.addCommand({
+			id: "insert-scene-break",
+			name: "Insert scene break",
+			// Only offered when a chapter note is open in the editor.
+			editorCheckCallback: (checking, editor, ctx) => {
+				const file = ctx.file;
+				if (!file || !this.index.isChapter(file)) return false;
+				if (!checking) new SceneBreakModal(this.app, editor, this.index).open();
+				return true;
+			},
+		});
 
 		// TEMPORARY (step 2): lets you check the index is reading your notes.
 		// Removed once the plotline board exists.

@@ -136,6 +136,36 @@ export class StoryIndex extends Events {
 		this.trigger("changed", this.snapshot);
 	}
 
+	/** The plotline note matching a name or alias (ignoring case), if any. */
+	findPlotline(name: string): Plotline | null {
+		const key = normalizeKey(name);
+		if (key === "") return null;
+		const plotlines = this.snapshot.plotlines;
+		return (
+			plotlines.find((p) => p.key === key) ??
+			plotlines.find((p) => p.aliases.some((a) => normalizeKey(a) === key)) ??
+			null
+		);
+	}
+
+	/** The character/place/faction/lore note matching a name or alias, if any. */
+	findEntity(name: string, type?: EntityType): Entity | null {
+		const key = normalizeKey(name);
+		if (key === "") return null;
+		const pool = this.snapshot.entities.filter((e) => !type || e.type === type);
+		return (
+			pool.find((e) => normalizeKey(e.name) === key) ??
+			pool.find((e) => e.aliases.some((a) => normalizeKey(a) === key)) ??
+			null
+		);
+	}
+
+	/** Is this file one of the story's chapters? */
+	isChapter(file: TFile): boolean {
+		return this.snapshot.chapters.some((c) => c.path === file.path) ||
+			(file.extension === "md" && isInFolder(file.path, this.getSettings().folders.chapters));
+	}
+
 	private fileCache(file: TFile): Record<string, unknown> | null {
 		return (this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown>) ?? null;
 	}

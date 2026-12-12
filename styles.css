@@ -1,3 +1,26 @@
 /* Story Loom styles.
    All classes are prefixed with "story-loom-" and use Obsidian's theme
    variables so light and dark themes both work. */
+
+/* --- Modals (New chapter, Insert scene break) --------------------------- */
+
+.story-loom-modal .story-loom-muted {
+	color: var(--text-muted);
+	margin-top: 0;
+}
+
+.story-loom-modal .story-loom-error {
+	color: var(--text-error);
+	font-size: var(--font-ui-small);
+	min-height: 1em;
+	margin: calc(-1 * var(--size-4-2)) 0 var(--size-4-2);
+}
+
+.story-loom-modal .story-loom-error:empty {
+	display: none;
+}
+
+.story-loom-modal .story-loom-indent {
+	padding-left: var(--size-4-4);
+	border-top: none;
+}
