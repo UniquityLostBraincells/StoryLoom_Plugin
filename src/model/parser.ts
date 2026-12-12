@@ -1,0 +1,313 @@
+/**
+ * Turns chapter frontmatter and chapter text into Story Loom data.
+ *
+ * Rules for this file:
+ * - Pure functions only, no Obsidian imports, so the unit tests can run it.
+ * - Never throw on bad input. Anything odd becomes "not set".
+ */
+
+import {
+	CHAPTER_STATUSES,
+	type ChapterStatus,
+	type LinkOrText,
+	type Scene,
+	type SceneBreak,
+	type SceneOverrides,
+} from "./types";
+
+// ---------------------------------------------------------------------------
+// Small value helpers
+// ---------------------------------------------------------------------------
+
+/** Lower-case, trim and squash spaces, so "The  Rebellion " matches "the rebellion". */
+export function normalizeKey(name: string): string {
+	return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Read a field that may be plain text or a wikilink.
+ *
+ * Handles the ways a link can arrive from YAML:
+ * - `"[[Mira]]"`           → the string "[[Mira]]"
+ * - `[[Mira]]` (unquoted)  → YAML reads this as a nested list [["Mira"]]
+ * - `[Mira]` or a list     → the first item is used
+ */
+export function parseLinkOrText(value: unknown): LinkOrText | null {
+	// Unwrap lists. An unquoted [[Mira]] is a list inside a list in YAML,
+	// and counts as a link.
+	let depth = 0;
+	while (Array.isArray(value)) {
+		if (value.length === 0) return null;
+		value = value[0];
+		depth++;
+	}
+	if (typeof value === "number") value = String(value);
+	if (typeof value !== "string") return null;
+
+	const text = value.trim();
+	if (text === "") return null;
+
+	const link = /^\[\[([^\]]*)\]\]$/.exec(text);
+	if (link || depth >= 2) {
+		const inner = link ? link[1] : text;
+		// Drop a display alias ("Mira|the girl") and a heading ("Mira#Early life").
+		const target = inner.split("|")[0].split("#")[0].trim();
+		if (target === "") return null;
+		const name = basenameOf(target);
+		return { name, isLink: true, target };
+	}
+	return { name: text, isLink: false, target: text };
+}
+
+/** "Characters/Mira.md" → "Mira" */
+export function basenameOf(path: string): string {
+	const last = path.split("/").pop() ?? path;
+	return last.replace(/\.md$/i, "").trim();
+}
+
+/** Accepts 7, "7", " 07 ". Returns null for anything else. */
+export function parseChapterNumber(value: unknown): number | null {
+	if (typeof value === "number") {
+		return Number.isFinite(value) && Number.isInteger(value) ? value : null;
+	}
+	if (typeof value === "string" && /^\s*\d+\s*$/.test(value)) {
+		return parseInt(value, 10);
+	}
+	return null;
+}
+
+export function parseStatus(value: unknown): ChapterStatus {
+	if (typeof value === "string") {
+		const s = value.trim().toLowerCase();
+		if ((CHAPTER_STATUSES as readonly string[]).includes(s)) return s as ChapterStatus;
+	}
+	return "idea";
+}
+
+/** Plain text field (like `title`). Numbers are accepted and turned into text. */
+export function parseText(value: unknown): string | null {
+	if (typeof value === "number") return String(value);
+	if (typeof value !== "string") return null;
+	const t = value.trim();
+	return t === "" ? null : t;
+}
+
+/** `aliases` can be a list or a single string. */
+export function parseAliases(value: unknown): string[] {
+	const list = Array.isArray(value) ? value : [value];
+	const out: string[] = [];
+	for (const item of list) {
+		const t = parseText(item);
+		if (t) out.push(t);
+	}
+	return out;
+}
+
+/** "07 The Market" → { number: 7, title: "The Market" } */
+export function parseChapterFileName(basename: string): { number: number | null; title: string } {
+	const m = /^(\d+)\s*[-.–—:]?\s*(.*)$/.exec(basename.trim());
+	if (!m) return { number: null, title: basename.trim() };
+	const title = m[2].trim();
+	return { number: parseInt(m[1], 10), title: title === "" ? basename.trim() : title };
+}
+
+// ---------------------------------------------------------------------------
+// Chapter frontmatter
+// ---------------------------------------------------------------------------
+
+export interface ChapterFields {
+	number: number | null;
+	title: string;
+	status: ChapterStatus;
+	plotline: LinkOrText | null;
+	pov: LinkOrText | null;
+	where: LinkOrText | null;
+}
+
+/**
+ * Read a chapter's frontmatter. Missing `chapter` or `title` fall back to the
+ * file name ("07 The Market"), so a chapter with no frontmatter still works.
+ */
+export function parseChapterFields(
+	frontmatter: Record<string, unknown> | null | undefined,
+	basename: string
+): ChapterFields {
+	const fm = frontmatter ?? {};
+	const fromName = parseChapterFileName(basename);
+	return {
+		number: parseChapterNumber(fm.chapter) ?? fromName.number,
+		title: parseText(fm.title) ?? fromName.title,
+		status: parseStatus(fm.status),
+		plotline: parseLinkOrText(fm.plotline),
+		pov: parseLinkOrText(fm.pov),
+		where: parseLinkOrText(fm.where),
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Scene breaks:  %% scene | key: value | key: value %%
+// ---------------------------------------------------------------------------
+
+/** Matches the start of a scene break line: optional spaces, %%, optional spaces, "scene". */
+const SCENE_START = /^\s*%%\s*scene(?![\w-])/i;
+
+/** True if this line is a scene break (well-formed or not). */
+export function isSceneBreakLine(line: string): boolean {
+	return SCENE_START.test(line);
+}
+
+/**
+ * Split on "|" but not inside [[...]], so `pov: [[Mira|the girl]]` stays whole.
+ */
+function splitPairs(text: string): string[] {
+	const parts: string[] = [];
+	let current = "";
+	let depth = 0;
+	for (let i = 0; i < text.length; i++) {
+		const two = text.slice(i, i + 2);
+		if (two === "[[") {
+			depth++;
+			current += two;
+			i++;
+		} else if (two === "]]" && depth > 0) {
+			depth--;
+			current += two;
+			i++;
+		} else if (text[i] === "|" && depth === 0) {
+			parts.push(current);
+			current = "";
+		} else {
+			current += text[i];
+		}
+	}
+	parts.push(current);
+	return parts;
+}
+
+/**
+ * Read one scene break line.
+ * Returns null if the line isn't a scene break at all.
+ * A malformed scene break returns empty overrides, never an error.
+ */
+export function parseSceneBreakLine(line: string): SceneOverrides | null {
+	const start = SCENE_START.exec(line);
+	if (!start) return null;
+
+	const rest = line.slice(start[0].length);
+	const close = rest.lastIndexOf("%%");
+	// No closing %% → malformed → a break with no overrides.
+	if (close === -1 || rest.slice(close + 2).trim() !== "") return {};
+
+	const inside = rest.slice(0, close);
+	const overrides: SceneOverrides = {};
+
+	// The first part is whatever sits between "scene" and the first "|"; it's ignored.
+	for (const part of splitPairs(inside).slice(1)) {
+		const colon = part.indexOf(":");
+		if (colon === -1) continue;
+		const key = part.slice(0, colon).trim().toLowerCase();
+		const raw = part.slice(colon + 1).trim();
+		if (raw === "") continue;
+
+		if (key === "title") {
+			overrides.title = raw;
+		} else if (key === "plotline" || key === "pov" || key === "where") {
+			const v = parseLinkOrText(raw);
+			if (v) overrides[key] = v;
+		}
+		// Unknown keys are ignored on purpose.
+	}
+	return overrides;
+}
+
+/**
+ * The line where the chapter body starts (just after the frontmatter).
+ * Returns 0 if there is no frontmatter.
+ */
+export function findBodyStartLine(lines: string[]): number {
+	if (lines.length === 0 || lines[0].trimEnd() !== "---") return 0;
+	for (let i = 1; i < lines.length; i++) {
+		const l = lines[i].trimEnd();
+		if (l === "---" || l === "...") return i + 1;
+	}
+	// Frontmatter never closed: Obsidian treats it as body text, so do we.
+	return 0;
+}
+
+/** Split text into lines, accepting Windows (\r\n) and Unix (\n) line endings. */
+export function splitLines(text: string): string[] {
+	return text.split(/\r?\n/);
+}
+
+/**
+ * Find every scene break in a chapter's full text.
+ * Lines inside ``` or ~~~ code blocks are skipped.
+ */
+export function findSceneBreaks(text: string): SceneBreak[] {
+	const lines = splitLines(text);
+	const breaks: SceneBreak[] = [];
+	let fence: string | null = null;
+
+	for (let i = findBodyStartLine(lines); i < lines.length; i++) {
+		const line = lines[i];
+		const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+		if (fenceMatch) {
+			const mark = fenceMatch[1];
+			if (fence === null) fence = mark;
+			else if (mark[0] === fence[0] && mark.length >= fence.length) fence = null;
+			continue;
+		}
+		if (fence !== null) continue;
+
+		const overrides = parseSceneBreakLine(line);
+		if (overrides) breaks.push({ line: i, overrides });
+	}
+	return breaks;
+}
+
+/**
+ * Build a chapter's scenes. The text before the first break is scene 0 and uses
+ * the chapter's own fields. Each later scene starts from the chapter's fields
+ * and replaces only what its break line sets.
+ *
+ * If the chapter starts with a scene break and has no text before it,
+ * that empty first scene is dropped so the board doesn't show a blank card.
+ */
+export function buildScenes(
+	chapterPath: string,
+	fields: ChapterFields,
+	text: string
+): Omit<Scene, "plotlineKey">[] {
+	const lines = splitLines(text);
+	const bodyStart = findBodyStartLine(lines);
+	const breaks = findSceneBreaks(text);
+
+	const base = {
+		chapterPath,
+		plotline: fields.plotline,
+		pov: fields.pov,
+		where: fields.where,
+		status: fields.status,
+	};
+
+	const scenes: Omit<Scene, "plotlineKey">[] = [];
+
+	const firstBreak = breaks.length > 0 ? breaks[0].line : lines.length;
+	const openingHasText = lines.slice(bodyStart, firstBreak).some((l) => l.trim() !== "");
+	if (openingHasText || breaks.length === 0) {
+		scenes.push({ ...base, index: 0, line: bodyStart, title: null });
+	}
+
+	for (const b of breaks) {
+		scenes.push({
+			...base,
+			index: scenes.length,
+			line: b.line,
+			title: b.overrides.title ?? null,
+			plotline: b.overrides.plotline ?? base.plotline,
+			pov: b.overrides.pov ?? base.pov,
+			where: b.overrides.where ?? base.where,
+		});
+	}
+	return scenes;
+}

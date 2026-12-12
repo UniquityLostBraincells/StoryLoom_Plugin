@@ -1,0 +1,109 @@
+/**
+ * The shapes of the data Story Loom works out from your notes.
+ *
+ * Nothing in here is stored anywhere: it is rebuilt from the Markdown files
+ * every time they change. Later stages (relationship graph, reports, time)
+ * reuse these same types.
+ */
+
+export type ChapterStatus = "idea" | "draft" | "done";
+
+export const CHAPTER_STATUSES: readonly ChapterStatus[] = ["idea", "draft", "done"];
+
+export type EntityType = "character" | "place" | "faction" | "lore";
+
+export const ENTITY_TYPES: readonly EntityType[] = ["character", "place", "faction", "lore"];
+
+/**
+ * A value that can be written either as plain text (`The Rebellion`)
+ * or as a wikilink (`[[The Rebellion]]`, `[[Folder/Mira|Mira]]`).
+ */
+export interface LinkOrText {
+	/** What to match against note names: the link target's file name, or the plain text. */
+	name: string;
+	/** True if it was written as a wikilink. */
+	isLink: boolean;
+	/** The full link target (may include a folder), or the plain text. */
+	target: string;
+}
+
+/** The fields a scene break can set. Every one is optional. */
+export interface SceneOverrides {
+	plotline?: LinkOrText;
+	pov?: LinkOrText;
+	where?: LinkOrText;
+	title?: string;
+}
+
+/** A scene break line found in a chapter body. */
+export interface SceneBreak {
+	/** 0-based line number in the whole file (frontmatter included). */
+	line: number;
+	overrides: SceneOverrides;
+}
+
+export interface Scene {
+	/** Path of the chapter file this scene is in. */
+	chapterPath: string;
+	/** 0 for the text before the first scene break, then 1, 2, ... */
+	index: number;
+	/** 0-based line in the file where the scene starts (the break line, or the first body line). */
+	line: number;
+	/** The scene's own title, if its break line set one. */
+	title: string | null;
+	/** Plotline after inheriting from the chapter. Null if neither sets one. */
+	plotline: LinkOrText | null;
+	/** Lower-cased key of the matching plotline note, or null if no note matches. */
+	plotlineKey: string | null;
+	pov: LinkOrText | null;
+	where: LinkOrText | null;
+	/** Scenes share their chapter's status. */
+	status: ChapterStatus;
+}
+
+export interface Chapter {
+	path: string;
+	basename: string;
+	/** From `chapter:` in frontmatter, or the number at the start of the file name. Null if neither. */
+	number: number | null;
+	/** From `title:` in frontmatter, or the file name without its number. */
+	title: string;
+	status: ChapterStatus;
+	plotline: LinkOrText | null;
+	pov: LinkOrText | null;
+	where: LinkOrText | null;
+	/** Always at least one scene. */
+	scenes: Scene[];
+	/** True if another chapter has the same number. */
+	duplicateNumber: boolean;
+}
+
+export interface Plotline {
+	path: string;
+	/** The note's file name. */
+	name: string;
+	/** Lower-cased name, used for matching. */
+	key: string;
+	aliases: string[];
+	/** CSS color from frontmatter, or null to use the theme's accent color. */
+	color: string | null;
+}
+
+export interface Entity {
+	path: string;
+	name: string;
+	type: EntityType;
+	aliases: string[];
+	/** The raw frontmatter, kept for later stages (faction, family, born, region, leader). */
+	frontmatter: Record<string, unknown>;
+}
+
+/** Everything the plugin knows about the story at one moment. */
+export interface StorySnapshot {
+	/** In reading order: by number, unnumbered chapters last. */
+	chapters: Chapter[];
+	plotlines: Plotline[];
+	entities: Entity[];
+	/** Chapter numbers used by more than one chapter. */
+	duplicateNumbers: number[];
+}
