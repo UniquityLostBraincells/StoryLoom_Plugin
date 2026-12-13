@@ -10,10 +10,13 @@
 import { App, Events, TAbstractFile, TFile, debounce, normalizePath } from "obsidian";
 import type { StoryLoomSettings } from "../settings";
 import { assignPlotlineColors } from "./colors";
+import { buildMatcher, findAppearances, proseLines } from "./appearances";
 import {
 	basenameOf,
 	buildScenes,
+	findBodyStartLine,
 	normalizeKey,
+	splitLines,
 	parseAliases,
 	parseChapterFields,
 	parseLinkList,
@@ -101,6 +104,7 @@ export class StoryIndex extends Events {
 		const resolvePlotline = (v: LinkOrText | null): string | null =>
 			v ? plotlineByKey.get(normalizeKey(v.name)) ?? null : null;
 
+		const matcher = buildMatcher(entities);
 		const chapters: Chapter[] = [];
 		for (const file of chapterFiles) {
 			let text = "";
@@ -113,9 +117,18 @@ export class StoryIndex extends Events {
 			if (gen !== this.generation) return;
 
 			const fields = parseChapterFields(this.fileCache(file), file.basename);
-			const scenes = buildScenes(file.path, fields, text).map((s) => ({
+			// Each scene's text runs from its start line to the next scene's.
+			const lines = splitLines(text);
+			const prose = proseLines(lines, findBodyStartLine(lines));
+			const built = buildScenes(file.path, fields, text);
+			const scenes = built.map((s, i) => ({
 				...s,
 				plotlineKey: resolvePlotline(s.plotline),
+				appearances: findAppearances(
+					s,
+					prose.slice(s.line, built[i + 1]?.line ?? lines.length).join("\n"),
+					matcher
+				),
 			}));
 			chapters.push({ path: file.path, basename: file.basename, ...fields, scenes, duplicateNumber: false });
 		}
@@ -214,6 +227,7 @@ function toEntity(file: TFile, fm: Record<string, unknown>, type: EntityType): E
 		name: basenameOf(file.path),
 		type,
 		aliases: parseAliases(fm.aliases),
+		matchCase: fm.match_case === true || (typeof fm.match_case === "string" && fm.match_case.trim().toLowerCase() === "true"),
 		frontmatter: fm,
 	};
 }

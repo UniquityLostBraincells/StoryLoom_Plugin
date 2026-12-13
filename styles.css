@@ -546,3 +546,47 @@ body.story-loom-is-dragging * {
 .story-loom-map-col.is-drop-after {
 	box-shadow: inset -3px 0 0 var(--interactive-accent);
 }
+
+/* TEMPORARY (stage 2, step 1): "Show who appears in this chapter" */
+.story-loom-appearances-scene {
+	margin-bottom: var(--size-4-4);
+}
+
+.story-loom-appearances-scene h4 {
+	margin: 0 0 var(--size-4-2);
+}
+
+.story-loom-appearances-row {
+	display: flex;
+	gap: var(--size-4-3);
+	margin-bottom: var(--size-4-1);
+}
+
+.story-loom-appearances-label {
+	flex: 0 0 6.5em;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.story-loom-appearances-items {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-1) var(--size-4-3);
+}
+
+.story-loom-appearances-item {
+	display: inline-flex;
+	gap: var(--size-4-1);
+	align-items: baseline;
+}
+
+.story-loom-appearances-how,
+.story-loom-appearances-empty {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.story-loom-appearances-nonote {
+	color: var(--text-warning);
+	font-size: var(--font-ui-smaller);
+}

@@ -337,7 +337,7 @@ export function buildScenes(
 	chapterPath: string,
 	fields: ChapterFields,
 	text: string
-): Omit<Scene, "plotlineKey">[] {
+): Omit<Scene, "plotlineKey" | "appearances">[] {
 	const lines = splitLines(text);
 	const bodyStart = findBodyStartLine(lines);
 	const breaks = findSceneBreaks(text);
@@ -351,7 +351,7 @@ export function buildScenes(
 		status: fields.status,
 	};
 
-	const scenes: Omit<Scene, "plotlineKey">[] = [];
+	const scenes: Omit<Scene, "plotlineKey" | "appearances">[] = [];
 
 	const firstBreak = breaks.length > 0 ? breaks[0].line : lines.length;
 	const openingHasText = lines.slice(bodyStart, firstBreak).some((l) => l.trim() !== "");

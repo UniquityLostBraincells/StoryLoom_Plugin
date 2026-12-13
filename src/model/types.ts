@@ -67,6 +67,29 @@ export interface Scene {
 	where: LinkOrText | null;
 	/** Scenes share their chapter's status. */
 	status: ChapterStatus;
+	/** Characters, places, factions and lore that appear in this scene (stage 2). */
+	appearances: Appearance[];
+}
+
+/**
+ * How something got into a scene:
+ * pov / cast / where = set in the chapter or scene break,
+ * link = [[linked]] in the text, mention = named in the text (name or alias).
+ */
+export type AppearanceHow = "pov" | "cast" | "where" | "link" | "mention";
+
+export interface Appearance {
+	/** The note's path, or "name:<type>:<name>" for a name with no note. */
+	key: string;
+	/** The note's name, or the name as written when there is no note. */
+	name: string;
+	/** Null if no note matches (e.g. `pov: Mira` with no Mira note). */
+	path: string | null;
+	type: EntityType;
+	/** Every way it appears, in the order found. */
+	how: AppearanceHow[];
+	/** How many times it is linked or named in the scene's text. */
+	mentions: number;
 }
 
 export interface Chapter {
@@ -112,6 +135,11 @@ export interface Entity {
 	name: string;
 	type: EntityType;
 	aliases: string[];
+	/**
+	 * `match_case: true`: the name and aliases only count in the text when written
+	 * with the same capitals (so a character called Hope isn't found in "I hope").
+	 */
+	matchCase: boolean;
 	/** The raw frontmatter, kept for later stages (faction, family, born, region, leader). */
 	frontmatter: Record<string, unknown>;
 }

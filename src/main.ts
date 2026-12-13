@@ -3,6 +3,7 @@ import { StoryIndex } from "./model/index";
 import type { Chapter } from "./model/types";
 import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
+import { AppearancesModal } from "./modals/appearancesCheck";
 import { hasNoStoryFolders, runSetup } from "./ops/setup";
 import { applyReorder } from "./ops/renumber";
 import { folderOf } from "./ops/renumberPlan";
@@ -70,6 +71,19 @@ export default class StoryLoomPlugin extends Plugin {
 			id: "open-plotline-board",
 			name: "Open plotline board",
 			callback: () => void this.openBoard(),
+		});
+
+		// TEMPORARY (stage 2, step 1): check who the index finds in each scene.
+		this.addCommand({
+			id: "show-appearances",
+			name: "Show who appears in this chapter",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				const chapter = file ? this.index.snapshot.chapters.find((c) => c.path === file.path) : null;
+				if (!chapter) return false;
+				if (!checking) new AppearancesModal(this.app, chapter).open();
+				return true;
+			},
 		});
 
 		console.log("Story Loom loaded");
