@@ -4,6 +4,7 @@ import type { Chapter } from "./model/types";
 import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
 import { AppearancesModal } from "./modals/appearancesCheck";
+import { PairsModal } from "./modals/pairsCheck";
 import { hasNoStoryFolders, runSetup } from "./ops/setup";
 import { applyReorder } from "./ops/renumber";
 import { folderOf } from "./ops/renumberPlan";
@@ -84,6 +85,13 @@ export default class StoryLoomPlugin extends Plugin {
 				if (!checking) new AppearancesModal(this.app, chapter).open();
 				return true;
 			},
+		});
+
+		// TEMPORARY (stage 2, step 2): check which characters share scenes.
+		this.addCommand({
+			id: "show-pairs",
+			name: "Show which characters share scenes",
+			callback: () => new PairsModal(this.app, this.index.snapshot).open(),
 		});
 
 		console.log("Story Loom loaded");

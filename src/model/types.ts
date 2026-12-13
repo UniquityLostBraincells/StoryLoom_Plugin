@@ -144,6 +144,32 @@ export interface Entity {
 	frontmatter: Record<string, unknown>;
 }
 
+/** One scene, by its chapter and its position in the chapter. */
+export interface SceneRef {
+	chapterPath: string;
+	/** Scene.index */
+	sceneIndex: number;
+}
+
+/** A character in a pair: a note, or a POV/cast name with no note. */
+export interface PairMember {
+	/** Same as Appearance.key. */
+	key: string;
+	name: string;
+	path: string | null;
+}
+
+/** Two characters who share at least one scene (stage 2). */
+export interface CharacterPair {
+	/** a comes before b alphabetically. */
+	a: PairMember;
+	b: PairMember;
+	/** Every scene where both appear in any way, in reading order. */
+	scenes: SceneRef[];
+	/** How many of those scenes have both of them there (POV or cast), not just named or linked. */
+	present: number;
+}
+
 /** Everything the plugin knows about the story at one moment. */
 export interface StorySnapshot {
 	/** In reading order: by number, unnumbered chapters last. */
@@ -152,4 +178,6 @@ export interface StorySnapshot {
 	entities: Entity[];
 	/** Chapter numbers used by more than one chapter. */
 	duplicateNumbers: number[];
+	/** Pairs of characters who share scenes, most shared scenes first (stage 2). */
+	pairs: CharacterPair[];
 }

@@ -11,6 +11,7 @@ import { App, Events, TAbstractFile, TFile, debounce, normalizePath } from "obsi
 import type { StoryLoomSettings } from "../settings";
 import { assignPlotlineColors } from "./colors";
 import { buildMatcher, findAppearances, proseLines } from "./appearances";
+import { findPairs } from "./together";
 import {
 	basenameOf,
 	buildScenes,
@@ -32,7 +33,7 @@ import {
 	type StorySnapshot,
 } from "./types";
 
-const EMPTY: StorySnapshot = { chapters: [], plotlines: [], entities: [], duplicateNumbers: [] };
+const EMPTY: StorySnapshot = { chapters: [], plotlines: [], entities: [], duplicateNumbers: [], pairs: [] };
 
 /** How long to wait after the last change before rebuilding. */
 const REBUILD_DELAY_MS = 300;
@@ -149,7 +150,7 @@ export class StoryIndex extends Events {
 		for (const p of plotlines) p.shownColor = colors.get(p.key)!;
 		entities.sort((a, b) => a.name.localeCompare(b.name));
 
-		this.snapshot = { chapters, plotlines, entities, duplicateNumbers };
+		this.snapshot = { chapters, plotlines, entities, duplicateNumbers, pairs: findPairs(chapters) };
 		this.trigger("changed", this.snapshot);
 	}
 

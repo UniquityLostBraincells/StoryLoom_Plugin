@@ -18,7 +18,7 @@ function chapter(n: number, plot: string | null, body = "Text.", known: string[]
 }
 
 function story(chapters: Chapter[], plotlines: Plotline[]): StorySnapshot {
-	return { chapters, plotlines, entities: [], duplicateNumbers: [] };
+	return { chapters, plotlines, entities: [], duplicateNumbers: [], pairs: [] };
 }
 
 describe("buildPlotlineMap", () => {
