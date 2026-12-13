@@ -27,6 +27,7 @@ export function renderSceneDivider(index: StoryIndex, o: SceneOverrides): HTMLEl
 
 	const chips: [string, string, string | null][] = [];
 	if (o.pov?.length) chips.push(["eye", o.pov.map((p) => p.name).join(", "), null]);
+	if (o.cast?.length) chips.push(["users", o.cast.map((p) => p.name).join(", "), null]);
 	if (o.plotline) {
 		const note = index.findPlotline(o.plotline.name);
 		chips.push(["git-branch", o.plotline.name, note ? note.color ?? "var(--interactive-accent)" : null]);

@@ -106,3 +106,11 @@ describe("sceneBreakLine with several POVs and a summary", () => {
 		expect(findSummaryBlock(block.split("\n"), 0)).toBe("They meet.\n\nAt last.");
 	});
 });
+
+describe("sceneBreakLine with cast", () => {
+	it("writes cast after pov and reads it back", () => {
+		const line = sceneBreakLine({ pov: ["[[Mira]]"], cast: ["[[Kira]]", "[[Dorian]]"], title: "Dawn" });
+		expect(line).toBe("%% scene | pov: [[Mira]] | cast: [[Kira]], [[Dorian]] | title: Dawn %%");
+		expect(parseSceneBreakLine(line)?.cast?.map((c) => c.name)).toEqual(["Kira", "Dorian"]);
+	});
+});

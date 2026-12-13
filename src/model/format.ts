@@ -44,6 +44,8 @@ export interface SceneBreakInput {
 	plotline?: string;
 	/** One or more POV names or [[links]]. */
 	pov?: string | string[];
+	/** Characters who appear. */
+	cast?: string | string[];
 	where?: string;
 	title?: string;
 }
@@ -62,12 +64,12 @@ function cleanSceneValue(value: string): string {
 /** {pov: "[[Dorian]]", title: "Cold Watch"} → "%% scene | pov: [[Dorian]] | title: Cold Watch %%" */
 export function sceneBreakLine(input: SceneBreakInput): string {
 	const parts = ["%% scene"];
-	for (const key of ["plotline", "pov", "where", "title"] as const) {
+	for (const key of ["plotline", "pov", "cast", "where", "title"] as const) {
 		const raw = input[key];
 		if (!raw) continue;
 		// Several POVs are cleaned one by one, then joined with commas.
 		const list = (Array.isArray(raw) ? raw : [raw]).map(cleanSceneValue).filter((v) => v !== "");
-		const v = key === "pov" ? list.map((x) => (x.startsWith("[[") ? x : x.replace(/,/g, " "))).join(", ") : list.join(", ");
+		const v = key === "pov" || key === "cast" ? list.map((x) => (x.startsWith("[[") ? x : x.replace(/,/g, " "))).join(", ") : list.join(", ");
 		if (v !== "") parts.push(`${key}: ${v}`);
 	}
 	return parts.join(" | ") + " %%";

@@ -175,6 +175,7 @@ export interface ChapterFields {
 	status: ChapterStatus;
 	plotline: LinkOrText | null;
 	pov: LinkOrText[];
+	cast: LinkOrText[];
 	where: LinkOrText | null;
 }
 
@@ -194,6 +195,7 @@ export function parseChapterFields(
 		status: parseStatus(fm.status),
 		plotline: parseLinkOrText(fm.plotline),
 		pov: parseLinkList(fm.pov),
+		cast: parseLinkList(fm.cast),
 		where: parseLinkOrText(fm.where),
 	};
 }
@@ -238,9 +240,9 @@ export function parseSceneBreakLine(line: string): SceneOverrides | null {
 		if (key === "title") {
 			overrides.title = raw;
 
-		} else if (key === "pov") {
+		} else if (key === "pov" || key === "cast") {
 			const list = parseLinkList(raw);
-			if (list.length) overrides.pov = list;
+			if (list.length) overrides[key] = list;
 		} else if (key === "plotline" || key === "where") {
 			const v = parseLinkOrText(raw);
 			if (v) overrides[key] = v;
@@ -344,6 +346,7 @@ export function buildScenes(
 		chapterPath,
 		plotline: fields.plotline,
 		pov: fields.pov,
+		cast: fields.cast,
 		where: fields.where,
 		status: fields.status,
 	};
@@ -365,6 +368,7 @@ export function buildScenes(
 			summary: findSummaryBlock(lines, b.line + 1),
 			plotline: b.overrides.plotline ?? base.plotline,
 			pov: b.overrides.pov ?? base.pov,
+			cast: b.overrides.cast ?? base.cast,
 			where: b.overrides.where ?? base.where,
 		});
 	}

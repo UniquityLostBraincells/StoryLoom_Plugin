@@ -1,5 +1,6 @@
 import { Notice, Plugin, TFile } from "obsidian";
 import { StoryIndex } from "./model/index";
+import type { Chapter } from "./model/types";
 import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
 import { hasNoStoryFolders, runSetup } from "./ops/setup";
@@ -15,6 +16,8 @@ export default class StoryLoomPlugin extends Plugin {
 	index!: StoryIndex;
 	/** Plotlines used by chapters that were just deleted; checked after the next rebuild. */
 	private plotlinesToCheck = new Set<string>();
+	/** Character notes in the POV/cast of chapters that were just deleted. */
+	private charactersToCheck = new Set<string>();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -94,13 +97,16 @@ export default class StoryLoomPlugin extends Plugin {
 					if (!this.index.isStructural(f)) return;
 					// Remember the plotlines this chapter used, before the index forgets it.
 					const chapter = f instanceof TFile ? this.index.snapshot.chapters.find((c) => c.path === f.path) : null;
-					for (const scene of chapter?.scenes ?? []) {
-						if (scene.plotlineKey) this.plotlinesToCheck.add(scene.plotlineKey);
+					if (chapter) {
+						for (const scene of chapter.scenes) {
+							if (scene.plotlineKey) this.plotlinesToCheck.add(scene.plotlineKey);
+						}
+						for (const path of this.charactersIn(chapter)) this.charactersToCheck.add(path);
 					}
 					this.index.requestRebuild();
 				})
 			);
-			this.registerEvent(this.index.on("changed", () => this.askAboutUnusedPlotlines()));
+			this.registerEvent(this.index.on("changed", () => this.askAboutUnusedNotes()));
 			this.registerEvent(
 				vault.on("rename", (f) => this.index.isStructural(f) && this.index.requestRebuild())
 			);
@@ -148,50 +154,79 @@ export default class StoryLoomPlugin extends Plugin {
 		this.index?.requestRebuild();
 	}
 
+	/** Character note paths for everyone in a chapter's POV and cast lists. */
+	private charactersIn(chapter: Chapter): string[] {
+		const paths = new Set<string>();
+		for (const scene of chapter.scenes) {
+			for (const c of [...scene.pov, ...scene.cast]) {
+				const entity = this.index.findEntity(c.name, "character");
+				if (entity) paths.add(entity.path);
+			}
+		}
+		return [...paths];
+	}
+
 	/**
-	 * After chapters are deleted: for each plotline they used that no chapter
-	 * uses any more, ask whether to delete its note (to Obsidian's trash).
+	 * After chapters are deleted: for each plotline or character they used that
+	 * no remaining chapter uses, ask whether to delete its note (to the trash).
 	 */
-	private askAboutUnusedPlotlines(): void {
-		if (this.plotlinesToCheck.size === 0) return;
-		const keys = [...this.plotlinesToCheck];
+	private askAboutUnusedNotes(): void {
+		if (this.plotlinesToCheck.size === 0 && this.charactersToCheck.size === 0) return;
+		const plotlineKeys = [...this.plotlinesToCheck];
+		const characterPaths = [...this.charactersToCheck];
 		this.plotlinesToCheck.clear();
+		this.charactersToCheck.clear();
 
 		const snap = this.index.snapshot;
-		for (const key of keys) {
+		for (const key of plotlineKeys) {
 			const plotline = snap.plotlines.find((p) => p.key === key);
 			if (!plotline) continue;
 			const stillUsed = snap.chapters.some((c) => c.scenes.some((s) => s.plotlineKey === key));
-			if (stillUsed) continue;
-			const file = this.app.vault.getAbstractFileByPath(plotline.path);
-			if (!(file instanceof TFile)) continue;
-
-			let del!: HTMLButtonElement;
-			let keep!: HTMLButtonElement;
-			const msg = createFragment((el) => {
-				el.createEl("strong", { text: `No chapters use "${plotline.name}" any more` });
-				el.createDiv({ text: "Delete its plotline note? It goes to the trash, so you can get it back." });
-				const buttons = el.createDiv({ cls: "story-loom-notice-buttons" });
-				del = buttons.createEl("button", { text: "Delete", cls: "mod-warning" });
-				keep = buttons.createEl("button", { text: "Keep" });
-			});
-			const notice = new Notice(msg, 0);
-			del.addEventListener("click", (e) => {
-				e.stopPropagation();
-				notice.hide();
-				void this.app.fileManager.trashFile(file).then(
-					() => new Notice(`Moved "${plotline.name}" to the trash.`),
-					(err) => {
-						console.error("Story Loom: couldn't delete plotline note", err);
-						new Notice(`Couldn't delete "${plotline.name}".`);
-					}
-				);
-			});
-			keep.addEventListener("click", (e) => {
-				e.stopPropagation();
-				notice.hide();
-			});
+			if (!stillUsed) this.askToTrash(plotline.path, `No chapters use "${plotline.name}" any more`, "plotline");
 		}
+
+		if (characterPaths.length) {
+			const appearing = new Set(snap.chapters.flatMap((c) => this.charactersIn(c)));
+			for (const path of characterPaths) {
+				const isCharacter = snap.entities.some((e) => e.path === path && e.type === "character");
+				if (isCharacter && !appearing.has(path)) {
+					const name = path.split("/").pop()!.replace(/\.md$/i, "");
+					this.askToTrash(path, `"${name}" no longer appears in any chapter`, "character");
+				}
+			}
+		}
+	}
+
+	/** A notice with Delete / Keep. Delete moves the note to the trash (recoverable). */
+	private askToTrash(path: string, heading: string, kind: "plotline" | "character"): void {
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) return;
+
+		let del!: HTMLButtonElement;
+		let keep!: HTMLButtonElement;
+		const msg = createFragment((el) => {
+			el.createEl("strong", { text: heading });
+			el.createDiv({ text: `Delete the ${kind} note? It goes to the trash, so you can get it back.` });
+			const buttons = el.createDiv({ cls: "story-loom-notice-buttons" });
+			del = buttons.createEl("button", { text: "Delete", cls: "mod-warning" });
+			keep = buttons.createEl("button", { text: "Keep" });
+		});
+		const notice = new Notice(msg, 0);
+		del.addEventListener("click", (e) => {
+			e.stopPropagation();
+			notice.hide();
+			void this.app.fileManager.trashFile(file).then(
+				() => new Notice(`Moved "${file.basename}" to the trash.`),
+				(err) => {
+					console.error(`Story Loom: couldn't delete ${kind} note`, err);
+					new Notice(`Couldn't delete "${file.basename}".`);
+				}
+			);
+		});
+		keep.addEventListener("click", (e) => {
+			e.stopPropagation();
+			notice.hide();
+		});
 	}
 
 	/** Create the missing story folders, then say what happened. */

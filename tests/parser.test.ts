@@ -58,7 +58,7 @@ describe("parseChapterFields", () => {
 	});
 	it("falls back to the file name and defaults", () => {
 		const f = parseChapterFields(null, "03 Into the Woods");
-		expect(f).toEqual({ number: 3, title: "Into the Woods", status: "idea", plotline: null, pov: [], where: null });
+		expect(f).toEqual({ number: 3, title: "Into the Woods", status: "idea", plotline: null, pov: [], cast: [], where: null });
 	});
 	it("accepts a chapter number written as text, ignores junk", () => {
 		expect(parseChapterFields({ chapter: "12" }, "x").number).toBe(12);
@@ -223,5 +223,15 @@ describe("multiple POVs and summaries", () => {
 		expect(findSummaryBlock(["> [!summary]", ">"], 0)).toBeNull();
 		expect(findSummaryBlock(["> [!note]", "> hi"], 0)).toBeNull();
 		expect(findSummaryBlock(["", "", "> [!summary]-", "> Folded."], 0)).toBe("Folded.");
+	});
+});
+
+describe("cast", () => {
+	it("reads cast from frontmatter and scene breaks; scenes inherit the chapter's cast", () => {
+		const text = ["---", "chapter: 1", "---", "Opening.", "", "%% scene | cast: [[Kira]], [[Dorian]] %%", "", "Later.", "", "%% scene | pov: [[Kira]] %%", "", "End."].join("\n");
+		const fields = parseChapterFields({ chapter: 1, cast: ["[[Mira]]", "Tobin"] }, "01 A");
+		expect(fields.cast.map((c) => c.name)).toEqual(["Mira", "Tobin"]);
+		const scenes = buildScenes("a.md", fields, text);
+		expect(scenes.map((s) => s.cast.map((c) => c.name))).toEqual([["Mira", "Tobin"], ["Kira", "Dorian"], ["Mira", "Tobin"]]);
 	});
 });

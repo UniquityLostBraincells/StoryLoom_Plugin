@@ -1,9 +1,9 @@
 import { App, Editor, Modal, Notice, Setting, TextComponent } from "obsidian";
 import type { StoryIndex } from "../model/index";
 import { sceneBreakInsertion, sceneBreakLine, summaryCallout } from "../model/format";
-import { resolvePovs, toFieldValue } from "../ops/chapters";
+import { resolveCharacters, toFieldValue } from "../ops/chapters";
 import type { StoryLoomSettings } from "../settings";
-import { PovField, summaryField } from "./fields";
+import { CharacterListField, summaryField } from "./fields";
 import { ListSuggest } from "./suggest";
 
 /**
@@ -12,7 +12,8 @@ import { ListSuggest } from "./suggest";
  */
 export class SceneBreakModal extends Modal {
 	private values = { title: "", plotline: "", where: "", summary: "" };
-	private pov!: PovField;
+	private pov!: CharacterListField;
+	private cast!: CharacterListField;
 
 	constructor(
 		app: App,
@@ -48,7 +49,9 @@ export class SceneBreakModal extends Modal {
 		};
 		field("title", "Scene title", []);
 		field("plotline", "Plotline", plotlines);
-		this.pov = new PovField(this.app, contentEl, characters, (n) => /^\[\[.*\]\]$/.test(n.trim()) || this.index.findEntity(n, "character") !== null);
+		const isKnown = (n: string) => /^\[\[.*\]\]$/.test(n.trim()) || this.index.findEntity(n, "character") !== null;
+		this.pov = new CharacterListField(this.app, contentEl, characters, isKnown, "Point of view", "Add POV", true);
+		this.cast = new CharacterListField(this.app, contentEl, characters, isKnown, "Cast", "Add character", false);
 		field("where", "Where", places);
 		summaryField(contentEl, (v) => (this.values.summary = v));
 
@@ -71,20 +74,24 @@ export class SceneBreakModal extends Modal {
 		if (this.busy) return;
 		this.busy = true;
 		const v = this.values;
-		let povValues: string[];
-		try {
-			const povs = await resolvePovs(this.app, this.settings, this.index, this.pov.values, this.pov.createNew);
-			if (povs.created.length) new Notice(`Created character ${povs.created.map((f) => `"${f.basename}"`).join(", ")}.`);
-			povValues = povs.values;
-		} catch (e) {
-			console.error("Story Loom: couldn't create character note", e);
-			povValues = this.pov.values.map((p) => toFieldValue(this.index, p, "character"));
-		}
+		const resolve = async (field: CharacterListField): Promise<string[]> => {
+			try {
+				const r = await resolveCharacters(this.app, this.settings, this.index, field.values, field.createNew);
+				if (r.created.length) new Notice(`Created character ${r.created.map((f) => `"${f.basename}"`).join(", ")}.`);
+				return r.values;
+			} catch (e) {
+				console.error("Story Loom: couldn't create character note", e);
+				return field.values.map((p) => toFieldValue(this.index, p, "character"));
+			}
+		};
+		const povValues = await resolve(this.pov);
+		const castValues = await resolve(this.cast);
 		const plotlineTyped = v.plotline.trim();
 		const plotline = plotlineTyped ? this.index.findPlotline(plotlineTyped)?.name ?? plotlineTyped : "";
 		const breakLine = sceneBreakLine({
 			plotline,
 			pov: povValues,
+			cast: castValues,
 			where: toFieldValue(this.index, v.where, "place"),
 			title: v.title.trim(),
 		});

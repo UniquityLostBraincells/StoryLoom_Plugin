@@ -192,3 +192,7 @@
 	text-align: center;
 	color: var(--text-normal);
 }
+
+.story-loom-modal .story-loom-list-heading {
+	padding-bottom: var(--size-4-2);
+}

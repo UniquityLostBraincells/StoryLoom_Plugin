@@ -2,10 +2,11 @@ import { App, Setting, setIcon } from "obsidian";
 import { ListSuggest } from "./suggest";
 
 /**
- * "Point of view" switch. When it's on, shows one name box plus an
- * "Add POV" button for stories told by more than one character.
+ * One character name box plus an "Add" button for more. Used for "Point of view"
+ * (behind an on/off switch) and "Cast" (always shown). Can also offer to create
+ * character notes for names that don't have one yet.
  */
-export class PovField {
+export class CharacterListField {
 	private enabled = false;
 	private inputs: HTMLInputElement[] = [];
 	private listEl: HTMLElement;
@@ -19,23 +20,31 @@ export class PovField {
 		parent: HTMLElement,
 		private characters: string[],
 		private isKnown: (name: string) => boolean,
-		label = "Point of view"
+		label: string,
+		addText: string,
+		withSwitch: boolean
 	) {
-		new Setting(parent).setName(label).addToggle((t) =>
-			t.setValue(false).onChange((on) => {
-				this.enabled = on;
-				this.listEl.toggle(on);
-				if (on && this.inputs.length === 0) this.addRow(true);
-				this.refreshNew();
-			})
-		);
+		const heading = new Setting(parent).setName(label);
+		if (withSwitch) {
+			heading.addToggle((t) =>
+				t.setValue(false).onChange((on) => {
+					this.enabled = on;
+					this.listEl.toggle(on);
+					if (on && this.inputs.length === 0) this.addRow(true);
+					this.refreshNew();
+				})
+			);
+		} else {
+			heading.setClass("story-loom-list-heading");
+		}
 
 		this.listEl = parent.createDiv({ cls: "story-loom-pov-list" });
-		this.listEl.hide();
+		if (withSwitch) this.listEl.hide();
+		else this.enabled = true;
 
 		const add = this.listEl.createEl("button", { cls: "story-loom-add-pov" });
 		setIcon(add.createSpan(), "plus");
-		add.createSpan({ text: "Add POV" });
+		add.createSpan({ text: addText });
 		add.addEventListener("click", (e) => {
 			e.preventDefault();
 			this.addRow(true);
@@ -44,6 +53,7 @@ export class PovField {
 		this.newSetting = new Setting(parent).setClass("story-loom-indent").addToggle((t) =>
 			t.setValue(this.createNew).onChange((v) => (this.createNew = v))
 		);
+		if (!withSwitch) this.addRow(false);
 		this.refreshNew();
 	}
 

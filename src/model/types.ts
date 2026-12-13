@@ -32,6 +32,8 @@ export interface SceneOverrides {
 	plotline?: LinkOrText;
 	/** One or more point-of-view characters. Never an empty list. */
 	pov?: LinkOrText[];
+	/** Characters who appear in the scene. Never an empty list. */
+	cast?: LinkOrText[];
 	where?: LinkOrText;
 	title?: string;
 }
@@ -60,6 +62,8 @@ export interface Scene {
 	plotlineKey: string | null;
 	/** Point-of-view characters. Empty if none is set. */
 	pov: LinkOrText[];
+	/** Characters who appear (`cast`). Empty if none is set. */
+	cast: LinkOrText[];
 	where: LinkOrText | null;
 	/** Scenes share their chapter's status. */
 	status: ChapterStatus;
@@ -76,6 +80,8 @@ export interface Chapter {
 	plotline: LinkOrText | null;
 	/** Point-of-view characters. Empty if none is set. */
 	pov: LinkOrText[];
+	/** Characters who appear (`cast`). Empty if none is set. */
+	cast: LinkOrText[];
 	where: LinkOrText | null;
 	/** Always at least one scene. */
 	scenes: Scene[];

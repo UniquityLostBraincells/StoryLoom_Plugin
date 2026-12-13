@@ -38,6 +38,8 @@ export interface NewChapterInput {
 	plotline: string;
 	/** Zero, one or more POV names. */
 	pov: string[];
+	/** Characters who appear. */
+	cast: string[];
 	summary: string;
 }
 
@@ -78,6 +80,9 @@ export async function createChapter(
 		// One POV is written as text, several as a list.
 		if (pov.length === 1) fm.pov = pov[0];
 		else if (pov.length > 1) fm.pov = pov;
+		// Cast is always a list, so Obsidian shows it as one in Properties.
+		const cast = input.cast.map((c) => toFieldValue(index, c, "character")).filter((c) => c !== "");
+		if (cast.length) fm.cast = cast;
 		fm.status = "idea";
 	});
 	return file;
@@ -102,27 +107,33 @@ export async function createPlotlineNote(
 	);
 }
 
-/** Create Characters/<name>.md. Returns null if a note with that name already exists. */
-export async function createCharacterNote(
+/**
+ * Find or create Characters/<name>.md. `created` is false if it was already there
+ * (for example, made a moment ago for the POV list).
+ */
+export async function getOrCreateCharacterNote(
 	app: App,
 	settings: StoryLoomSettings,
 	name: string
-): Promise<TFile | null> {
+): Promise<{ file: TFile; created: boolean } | null> {
 	const clean = safeTitle(name);
 	if (clean === "") return null;
 	const folder = normalizePath(settings.folders.characters);
 	const path = normalizePath(`${folder}/${clean}.md`);
-	if (app.vault.getAbstractFileByPath(path)) return null;
+	const existing = app.vault.getAbstractFileByPath(path);
+	if (existing instanceof TFile) return { file: existing, created: false };
+	if (existing) return null;
 
 	await ensureFolder(app, folder);
-	return app.vault.create(path, "---\ntype: character\naliases: []\n---\n\n");
+	const file = await app.vault.create(path, "---\ntype: character\naliases: []\n---\n\n");
+	return { file, created: true };
 }
 
 /**
- * Turn the POV names typed in a modal into frontmatter values, creating
+ * Turn character names typed in a modal (POV or cast) into frontmatter values, creating
  * character notes for new names first if asked to. Created names become [[links]].
  */
-export async function resolvePovs(
+export async function resolveCharacters(
 	app: App,
 	settings: StoryLoomSettings,
 	index: StoryIndex,
@@ -134,10 +145,10 @@ export async function resolvePovs(
 	for (const name of names) {
 		const isLink = /^\[\[.*\]\]$/.test(name.trim());
 		if (createMissing && !isLink && !index.findEntity(name, "character")) {
-			const file = await createCharacterNote(app, settings, name);
-			if (file) {
-				created.push(file);
-				values.push(`[[${file.basename}]]`);
+			const note = await getOrCreateCharacterNote(app, settings, name);
+			if (note) {
+				if (note.created) created.push(note.file);
+				values.push(`[[${note.file.basename}]]`);
 				continue;
 			}
 		}

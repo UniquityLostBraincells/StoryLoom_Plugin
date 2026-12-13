@@ -1,9 +1,9 @@
 import { App, Modal, Notice, Setting, TextComponent, ToggleComponent } from "obsidian";
 import type { StoryIndex } from "../model/index";
 import { nextChapterNumber } from "../model/format";
-import { createChapter, createPlotlineNote, resolvePovs } from "../ops/chapters";
+import { createChapter, createPlotlineNote, resolveCharacters } from "../ops/chapters";
 import type { StoryLoomSettings } from "../settings";
-import { PovField, summaryField } from "./fields";
+import { CharacterListField, summaryField } from "./fields";
 import { ListSuggest } from "./suggest";
 
 /** "Story Loom: New chapter": asks for number, title, plotline, POV and summary, then creates the note. */
@@ -14,7 +14,8 @@ export class NewChapterModal extends Modal {
 	private summary = "";
 	private createPlotline = true;
 	private busy = false;
-	private pov!: PovField;
+	private pov!: CharacterListField;
+	private cast!: CharacterListField;
 
 	constructor(
 		app: App,
@@ -83,7 +84,9 @@ export class NewChapterModal extends Modal {
 
 		// --- POV (switch, then one or more names) ---
 		const characters = this.index.snapshot.entities.filter((e) => e.type === "character").map((e) => e.name);
-		this.pov = new PovField(this.app, contentEl, characters, (n) => /^\[\[.*\]\]$/.test(n.trim()) || this.index.findEntity(n, "character") !== null);
+		const isKnown = (n: string) => /^\[\[.*\]\]$/.test(n.trim()) || this.index.findEntity(n, "character") !== null;
+		this.pov = new CharacterListField(this.app, contentEl, characters, isKnown, "Point of view", "Add POV", true);
+		this.cast = new CharacterListField(this.app, contentEl, characters, isKnown, "Cast", "Add character", false);
 
 		// --- Summary of the opening scene (optional) ---
 		summaryField(contentEl, (v) => (this.summary = v));
@@ -122,14 +125,17 @@ export class NewChapterModal extends Modal {
 		this.busy = true;
 		try {
 			// New POV characters get their notes first, so the chapter can link to them.
-			const povs = await resolvePovs(this.app, this.settings, this.index, this.pov.values, this.pov.createNew);
-			if (povs.created.length) new Notice(`Created character ${povs.created.map((f) => `"${f.basename}"`).join(", ")}.`);
+			const povs = await resolveCharacters(this.app, this.settings, this.index, this.pov.values, this.pov.createNew);
+			const cast = await resolveCharacters(this.app, this.settings, this.index, this.cast.values, this.cast.createNew);
+			const made = [...povs.created, ...cast.created].map((f) => `"${f.basename}"`);
+			if (made.length) new Notice(`Created character ${made.join(", ")}.`);
 
 			const file = await createChapter(this.app, this.settings, this.index, {
 				number: this.number,
 				title: this.title,
 				plotline: this.plotline,
 				pov: povs.values,
+				cast: cast.values,
 				summary: this.summary,
 			});
 
