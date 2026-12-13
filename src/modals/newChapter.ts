@@ -1,7 +1,7 @@
 import { App, Modal, Notice, Setting, TextComponent, ToggleComponent } from "obsidian";
 import type { StoryIndex } from "../model/index";
 import { nextChapterNumber } from "../model/format";
-import { createChapter, createPlotlineNote } from "../ops/chapters";
+import { createChapter, createPlotlineNote, resolvePovs } from "../ops/chapters";
 import type { StoryLoomSettings } from "../settings";
 import { PovField, summaryField } from "./fields";
 import { ListSuggest } from "./suggest";
@@ -83,7 +83,7 @@ export class NewChapterModal extends Modal {
 
 		// --- POV (switch, then one or more names) ---
 		const characters = this.index.snapshot.entities.filter((e) => e.type === "character").map((e) => e.name);
-		this.pov = new PovField(this.app, contentEl, characters);
+		this.pov = new PovField(this.app, contentEl, characters, (n) => /^\[\[.*\]\]$/.test(n.trim()) || this.index.findEntity(n, "character") !== null);
 
 		// --- Summary of the opening scene (optional) ---
 		summaryField(contentEl, (v) => (this.summary = v));
@@ -121,11 +121,15 @@ export class NewChapterModal extends Modal {
 		}
 		this.busy = true;
 		try {
+			// New POV characters get their notes first, so the chapter can link to them.
+			const povs = await resolvePovs(this.app, this.settings, this.index, this.pov.values, this.pov.createNew);
+			if (povs.created.length) new Notice(`Created character ${povs.created.map((f) => `"${f.basename}"`).join(", ")}.`);
+
 			const file = await createChapter(this.app, this.settings, this.index, {
 				number: this.number,
 				title: this.title,
 				plotline: this.plotline,
-				pov: this.pov.values,
+				pov: povs.values,
 				summary: this.summary,
 			});
 

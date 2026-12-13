@@ -1,7 +1,8 @@
-import { Notice, Plugin } from "obsidian";
+import { Notice, Plugin, TFile } from "obsidian";
 import { StoryIndex } from "./model/index";
 import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
+import { hasNoStoryFolders, runSetup } from "./ops/setup";
 import { sceneDividerEditorExtension, sceneDividerPostProcessor } from "./views/sceneDivider";
 import {
 	DEFAULT_SETTINGS,
@@ -12,6 +13,8 @@ import {
 export default class StoryLoomPlugin extends Plugin {
 	settings: StoryLoomSettings = structuredClone(DEFAULT_SETTINGS);
 	index!: StoryIndex;
+	/** Plotlines used by chapters that were just deleted; checked after the next rebuild. */
+	private plotlinesToCheck = new Set<string>();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -37,9 +40,15 @@ export default class StoryLoomPlugin extends Plugin {
 			editorCheckCallback: (checking, editor, ctx) => {
 				const file = ctx.file;
 				if (!file || !this.index.isChapter(file)) return false;
-				if (!checking) new SceneBreakModal(this.app, editor, this.index).open();
+				if (!checking) new SceneBreakModal(this.app, editor, this.settings, this.index).open();
 				return true;
 			},
+		});
+
+		this.addCommand({
+			id: "set-up-story",
+			name: "Set up this story",
+			callback: () => void this.runSetup(),
 		});
 
 		// TEMPORARY (step 2): lets you check the index is reading your notes.
@@ -67,6 +76,7 @@ export default class StoryLoomPlugin extends Plugin {
 		// Build once Obsidian has finished loading the vault.
 		workspace.onLayoutReady(() => {
 			void this.index.rebuild();
+			this.offerSetupOnce();
 
 			// Frontmatter or text of a note changed.
 			this.registerEvent(
@@ -80,8 +90,17 @@ export default class StoryLoomPlugin extends Plugin {
 				vault.on("create", (f) => this.index.isStructural(f) && this.index.requestRebuild())
 			);
 			this.registerEvent(
-				vault.on("delete", (f) => this.index.isStructural(f) && this.index.requestRebuild())
+				vault.on("delete", (f) => {
+					if (!this.index.isStructural(f)) return;
+					// Remember the plotlines this chapter used, before the index forgets it.
+					const chapter = f instanceof TFile ? this.index.snapshot.chapters.find((c) => c.path === f.path) : null;
+					for (const scene of chapter?.scenes ?? []) {
+						if (scene.plotlineKey) this.plotlinesToCheck.add(scene.plotlineKey);
+					}
+					this.index.requestRebuild();
+				})
 			);
+			this.registerEvent(this.index.on("changed", () => this.askAboutUnusedPlotlines()));
 			this.registerEvent(
 				vault.on("rename", (f) => this.index.isStructural(f) && this.index.requestRebuild())
 			);
@@ -129,8 +148,103 @@ export default class StoryLoomPlugin extends Plugin {
 		this.index?.requestRebuild();
 	}
 
-	/** Placeholder: the real setup is built in step 4. */
+	/**
+	 * After chapters are deleted: for each plotline they used that no chapter
+	 * uses any more, ask whether to delete its note (to Obsidian's trash).
+	 */
+	private askAboutUnusedPlotlines(): void {
+		if (this.plotlinesToCheck.size === 0) return;
+		const keys = [...this.plotlinesToCheck];
+		this.plotlinesToCheck.clear();
+
+		const snap = this.index.snapshot;
+		for (const key of keys) {
+			const plotline = snap.plotlines.find((p) => p.key === key);
+			if (!plotline) continue;
+			const stillUsed = snap.chapters.some((c) => c.scenes.some((s) => s.plotlineKey === key));
+			if (stillUsed) continue;
+			const file = this.app.vault.getAbstractFileByPath(plotline.path);
+			if (!(file instanceof TFile)) continue;
+
+			let del!: HTMLButtonElement;
+			let keep!: HTMLButtonElement;
+			const msg = createFragment((el) => {
+				el.createEl("strong", { text: `No chapters use "${plotline.name}" any more` });
+				el.createDiv({ text: "Delete its plotline note? It goes to the trash, so you can get it back." });
+				const buttons = el.createDiv({ cls: "story-loom-notice-buttons" });
+				del = buttons.createEl("button", { text: "Delete", cls: "mod-warning" });
+				keep = buttons.createEl("button", { text: "Keep" });
+			});
+			const notice = new Notice(msg, 0);
+			del.addEventListener("click", (e) => {
+				e.stopPropagation();
+				notice.hide();
+				void this.app.fileManager.trashFile(file).then(
+					() => new Notice(`Moved "${plotline.name}" to the trash.`),
+					(err) => {
+						console.error("Story Loom: couldn't delete plotline note", err);
+						new Notice(`Couldn't delete "${plotline.name}".`);
+					}
+				);
+			});
+			keep.addEventListener("click", (e) => {
+				e.stopPropagation();
+				notice.hide();
+			});
+		}
+	}
+
+	/** Create the missing story folders, then say what happened. */
 	async runSetup(): Promise<void> {
-		new Notice("Story Loom: setup isn't built yet. It arrives in step 4.");
+		try {
+			const r = await runSetup(this.app, this.settings);
+			this.settings.setupPromptShown = true;
+			await this.saveData(this.settings);
+
+			const msg = createFragment((frag) => {
+				frag.createEl("strong", { text: "Story Loom: setup finished" });
+				frag.createDiv({
+					text: r.createdFolders.length
+						? `Created folders: ${r.createdFolders.join(", ")}`
+						: "Nothing to create. All the folders were already there.",
+				});
+				if (r.errors.length) frag.createDiv({ text: `Problems: ${r.errors.join("; ")}` });
+			});
+			new Notice(msg, 12000);
+			if (r.errors.length) console.error("Story Loom: setup problems", r.errors);
+
+		} catch (e) {
+			new Notice(`Story Loom: setup failed. ${e instanceof Error ? e.message : String(e)}`);
+			console.error("Story Loom: setup failed", e);
+		}
+	}
+
+	/** In a vault with none of the story folders, offer setup once. */
+	private offerSetupOnce(): void {
+		if (this.settings.setupPromptShown || !hasNoStoryFolders(this.app, this.settings)) return;
+		this.settings.setupPromptShown = true;
+		void this.saveData(this.settings);
+
+		let yes!: HTMLButtonElement;
+		let no!: HTMLButtonElement;
+		const msg = createFragment((el) => {
+			el.createEl("strong", { text: "Welcome to Story Loom" });
+			el.createDiv({ text: "Create the folders for this story (Chapters, Plotlines, Characters and so on)? Nothing you already have is changed." });
+			const buttons = el.createDiv({ cls: "story-loom-notice-buttons" });
+			yes = buttons.createEl("button", { text: "Set up", cls: "mod-cta" });
+			no = buttons.createEl("button", { text: "Not now" });
+		});
+		// Stays until a button is clicked (or the notice itself is clicked).
+		const notice = new Notice(msg, 0);
+		yes.addEventListener("click", (e) => {
+			e.stopPropagation();
+			notice.hide();
+			void this.runSetup();
+		});
+		no.addEventListener("click", (e) => {
+			e.stopPropagation();
+			notice.hide();
+			new Notice("You can run it any time: Story Loom: Set up this story.");
+		});
 	}
 }

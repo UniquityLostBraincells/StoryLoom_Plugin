@@ -1,7 +1,8 @@
-import { App, Editor, Modal, Setting, TextComponent } from "obsidian";
+import { App, Editor, Modal, Notice, Setting, TextComponent } from "obsidian";
 import type { StoryIndex } from "../model/index";
 import { sceneBreakInsertion, sceneBreakLine, summaryCallout } from "../model/format";
-import { toFieldValue } from "../ops/chapters";
+import { resolvePovs, toFieldValue } from "../ops/chapters";
+import type { StoryLoomSettings } from "../settings";
 import { PovField, summaryField } from "./fields";
 import { ListSuggest } from "./suggest";
 
@@ -16,6 +17,7 @@ export class SceneBreakModal extends Modal {
 	constructor(
 		app: App,
 		private editor: Editor,
+		private settings: StoryLoomSettings,
 		private index: StoryIndex
 	) {
 		super(app);
@@ -46,30 +48,43 @@ export class SceneBreakModal extends Modal {
 		};
 		field("title", "Scene title", []);
 		field("plotline", "Plotline", plotlines);
-		this.pov = new PovField(this.app, contentEl, characters);
+		this.pov = new PovField(this.app, contentEl, characters, (n) => /^\[\[.*\]\]$/.test(n.trim()) || this.index.findEntity(n, "character") !== null);
 		field("where", "Where", places);
 		summaryField(contentEl, (v) => (this.values.summary = v));
 
 		new Setting(contentEl)
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
-			.addButton((b) => b.setButtonText("Insert").setCta().onClick(() => this.insert()));
+			.addButton((b) => b.setButtonText("Insert").setCta().onClick(() => void this.insert()));
 
 		this.scope.register([], "Enter", (evt) => {
 			if (evt.isComposing || evt.target instanceof HTMLTextAreaElement) return;
 			evt.preventDefault();
-			this.insert();
+			void this.insert();
 		});
 
 		window.setTimeout(() => first?.inputEl.focus(), 0);
 	}
 
-	private insert(): void {
+	private busy = false;
+
+	private async insert(): Promise<void> {
+		if (this.busy) return;
+		this.busy = true;
 		const v = this.values;
+		let povValues: string[];
+		try {
+			const povs = await resolvePovs(this.app, this.settings, this.index, this.pov.values, this.pov.createNew);
+			if (povs.created.length) new Notice(`Created character ${povs.created.map((f) => `"${f.basename}"`).join(", ")}.`);
+			povValues = povs.values;
+		} catch (e) {
+			console.error("Story Loom: couldn't create character note", e);
+			povValues = this.pov.values.map((p) => toFieldValue(this.index, p, "character"));
+		}
 		const plotlineTyped = v.plotline.trim();
 		const plotline = plotlineTyped ? this.index.findPlotline(plotlineTyped)?.name ?? plotlineTyped : "";
 		const breakLine = sceneBreakLine({
 			plotline,
-			pov: this.pov.values.map((p) => toFieldValue(this.index, p, "character")),
+			pov: povValues,
 			where: toFieldValue(this.index, v.where, "place"),
 			title: v.title.trim(),
 		});

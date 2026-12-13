@@ -139,3 +139,56 @@
 	height: var(--icon-xs);
 }
 
+
+/* --- First-run notice ---------------------------------------------------- */
+
+.story-loom-notice-buttons {
+	display: flex;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-2);
+}
+
+/* --- Scene summary box: the "> [!summary]" block at the start of a scene ---
+   Centred heading with no icon, a framed card and a serif font, so it reads as
+   a note about the scene rather than part of the prose. Applies in editing
+   and Reading view. */
+
+.callout[data-callout="summary"] {
+	--callout-padding: var(--size-4-3) var(--size-4-5);
+	margin: var(--size-4-4) auto;
+	max-width: 40em;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	border-top: 3px double var(--text-faint);
+	border-bottom: 3px double var(--text-faint);
+	border-radius: var(--radius-m);
+	box-shadow: none;
+	mix-blend-mode: normal;
+}
+
+.callout[data-callout="summary"] .callout-icon {
+	display: none;
+}
+
+.callout[data-callout="summary"] .callout-title {
+	justify-content: center;
+	gap: 0;
+}
+
+.callout[data-callout="summary"] .callout-title-inner {
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	letter-spacing: 0.15em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+}
+
+.callout[data-callout="summary"] .callout-content {
+	font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+	font-size: 0.92em;
+	font-style: italic;
+	line-height: 1.55;
+	text-align: center;
+	color: var(--text-normal);
+}

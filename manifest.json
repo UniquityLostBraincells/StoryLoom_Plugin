@@ -2,7 +2,7 @@
 	"id": "story-loom",
 	"name": "Story Loom",
 	"version": "0.1.0",
-	"minAppVersion": "1.5.7",
+	"minAppVersion": "1.6.6",
 	"description": "Plan and write long stories with several plotlines: chapters, scene breaks and a plotline board, all in plain Markdown.",
 	"author": "Rayyan",
 	"isDesktopOnly": false

@@ -71,7 +71,7 @@ export class StoryLoomSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Set up this story")
 			.setDesc(
-				"Creates any missing folders, plus one example plotline, character and chapter. Never overwrites existing notes."
+				"Creates any missing story folders. Never changes notes you already have."
 			)
 			.addButton((btn) =>
 				btn

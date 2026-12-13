@@ -9,11 +9,16 @@ export class PovField {
 	private enabled = false;
 	private inputs: HTMLInputElement[] = [];
 	private listEl: HTMLElement;
+	private newSetting: Setting;
+	/** Whether to make character notes for names that don't have one yet. */
+	createNew = true;
 
+	/** @param isKnown true if a name already has a character note (or is a [[link]]). */
 	constructor(
 		private app: App,
 		parent: HTMLElement,
 		private characters: string[],
+		private isKnown: (name: string) => boolean,
 		label = "Point of view"
 	) {
 		new Setting(parent).setName(label).addToggle((t) =>
@@ -21,6 +26,7 @@ export class PovField {
 				this.enabled = on;
 				this.listEl.toggle(on);
 				if (on && this.inputs.length === 0) this.addRow(true);
+				this.refreshNew();
 			})
 		);
 
@@ -34,6 +40,24 @@ export class PovField {
 			e.preventDefault();
 			this.addRow(true);
 		});
+
+		this.newSetting = new Setting(parent).setClass("story-loom-indent").addToggle((t) =>
+			t.setValue(this.createNew).onChange((v) => (this.createNew = v))
+		);
+		this.refreshNew();
+	}
+
+	/** Names typed that have no character note yet. */
+	get newNames(): string[] {
+		return this.values.filter((n) => !this.isKnown(n));
+	}
+
+	private refreshNew(): void {
+		const names = this.newNames;
+		this.newSetting.settingEl.toggle(names.length > 0);
+		this.newSetting.setName(
+			`Also create ${names.length === 1 ? "a character note" : "character notes"} for ${names.map((n) => `"${n}"`).join(", ")}`
+		);
 	}
 
 	private addRow(focus: boolean): void {
@@ -43,6 +67,7 @@ export class PovField {
 
 		const input = row.createEl("input", { type: "text" });
 		input.placeholder = this.characters[this.inputs.length] ?? this.characters[0] ?? "Mira";
+		input.addEventListener("input", () => this.refreshNew());
 		new ListSuggest(this.app, input, () => this.characters);
 		this.inputs.push(input);
 
@@ -53,6 +78,7 @@ export class PovField {
 			this.inputs = this.inputs.filter((i) => i !== input);
 			row.remove();
 			if (this.inputs.length === 0) this.addRow(true);
+			this.refreshNew();
 		});
 
 		if (focus) window.setTimeout(() => input.focus(), 0);

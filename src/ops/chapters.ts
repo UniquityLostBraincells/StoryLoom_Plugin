@@ -101,3 +101,47 @@ export async function createPlotlineNote(
 		"---\ntype: plotline\ncolor: \n---\n\nWhat is this plotline about? Who is in it, and where is it heading?\n"
 	);
 }
+
+/** Create Characters/<name>.md. Returns null if a note with that name already exists. */
+export async function createCharacterNote(
+	app: App,
+	settings: StoryLoomSettings,
+	name: string
+): Promise<TFile | null> {
+	const clean = safeTitle(name);
+	if (clean === "") return null;
+	const folder = normalizePath(settings.folders.characters);
+	const path = normalizePath(`${folder}/${clean}.md`);
+	if (app.vault.getAbstractFileByPath(path)) return null;
+
+	await ensureFolder(app, folder);
+	return app.vault.create(path, "---\ntype: character\naliases: []\n---\n\n");
+}
+
+/**
+ * Turn the POV names typed in a modal into frontmatter values, creating
+ * character notes for new names first if asked to. Created names become [[links]].
+ */
+export async function resolvePovs(
+	app: App,
+	settings: StoryLoomSettings,
+	index: StoryIndex,
+	names: string[],
+	createMissing: boolean
+): Promise<{ values: string[]; created: TFile[] }> {
+	const values: string[] = [];
+	const created: TFile[] = [];
+	for (const name of names) {
+		const isLink = /^\[\[.*\]\]$/.test(name.trim());
+		if (createMissing && !isLink && !index.findEntity(name, "character")) {
+			const file = await createCharacterNote(app, settings, name);
+			if (file) {
+				created.push(file);
+				values.push(`[[${file.basename}]]`);
+				continue;
+			}
+		}
+		values.push(toFieldValue(index, name, "character"));
+	}
+	return { values: values.filter((v) => v !== ""), created };
+}
