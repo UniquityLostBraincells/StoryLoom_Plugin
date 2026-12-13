@@ -196,3 +196,325 @@
 .story-loom-modal .story-loom-list-heading {
 	padding-bottom: var(--size-4-2);
 }
+
+/* --- Plotline board (map) ------------------------------------------------ */
+
+.story-loom-board-view {
+	display: flex;
+	flex-direction: column;
+	padding: 0 !important;
+}
+
+.story-loom-board-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-3) var(--size-4-4);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.story-loom-board-heading {
+	font-weight: var(--font-semibold);
+	font-size: var(--font-ui-medium);
+}
+
+.story-loom-board-count {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin-right: auto;
+	margin-left: var(--size-4-2);
+}
+
+.story-loom-board-tool {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-4-1);
+}
+
+.story-loom-board-tool svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+
+.story-loom-board-unused {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-2) var(--size-4-4);
+	border-bottom: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.story-loom-board-unused-chip {
+	--sl-line-color: var(--interactive-accent);
+	padding: 1px var(--size-4-2);
+	border-radius: var(--radius-l);
+	border: 1px dashed var(--sl-line-color);
+	color: var(--text-normal);
+}
+
+.story-loom-board-scroll {
+	flex: 1;
+	overflow: auto;
+	position: relative;
+}
+
+/* Chapter names stay at the top while you scroll down. */
+.story-loom-map-header {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	height: 34px;
+	background: var(--background-primary);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.story-loom-map-col {
+	position: absolute;
+	top: 0;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: 0 var(--size-4-3);
+	font-size: var(--font-ui-small);
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.story-loom-map-col.is-alt {
+	background: var(--background-secondary);
+}
+
+.story-loom-board-col-num {
+	font-weight: var(--font-bold);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.story-loom-board-col-title {
+	font-weight: var(--font-semibold);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.story-loom-board-badge {
+	display: inline-flex;
+	color: var(--text-warning);
+}
+
+.story-loom-board-badge svg {
+	width: var(--icon-xs);
+	height: var(--icon-xs);
+}
+
+.story-loom-map {
+	position: relative;
+}
+
+.story-loom-map-svg {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.story-loom-map-band {
+	fill: var(--background-secondary);
+}
+
+.story-loom-map-line {
+	fill: none;
+	stroke: var(--interactive-accent);
+	stroke-width: 4;
+	stroke-linecap: round;
+}
+
+.story-loom-map-line.is-unknown {
+	stroke: var(--text-faint);
+	stroke-dasharray: 10 8;
+	stroke-width: 4;
+}
+
+.story-loom-map-line.is-none {
+	stroke: var(--text-faint);
+	stroke-dasharray: 2 8;
+	stroke-width: 4;
+}
+
+.story-loom-map-link {
+	fill: none;
+	stroke: var(--interactive-accent);
+	stroke-width: 4;
+	stroke-linecap: round;
+	opacity: 0.75;
+}
+
+.story-loom-map-label {
+	--sl-line-color: var(--interactive-accent);
+	position: absolute;
+	z-index: 1;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	max-width: 420px;
+	padding: 2px var(--size-4-2);
+	border-radius: var(--radius-l);
+	background: color-mix(in srgb, var(--sl-line-color) 16%, var(--background-primary));
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+	white-space: nowrap;
+}
+
+.story-loom-map-label.is-unknown,
+.story-loom-map-label.is-none {
+	--sl-line-color: var(--text-faint);
+	font-style: italic;
+	color: var(--text-muted);
+}
+
+.story-loom-map-label button {
+	font-size: var(--font-ui-smaller);
+	font-style: normal;
+	padding: 0 var(--size-4-2);
+	height: auto;
+}
+
+.story-loom-map-swatch {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: var(--sl-line-color);
+}
+
+.story-loom-map-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Scene cards sit on the line. */
+.story-loom-card {
+	--sl-line-color: var(--interactive-accent);
+	position: absolute;
+	z-index: 1;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+	padding: var(--size-4-2) var(--size-4-3);
+	overflow: hidden;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-top: 4px solid var(--sl-line-color);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-small);
+}
+
+.story-loom-card.is-unknown,
+.story-loom-card.is-none {
+	--sl-line-color: var(--text-faint);
+}
+
+.story-loom-card:hover {
+	border-color: var(--background-modifier-border-hover);
+	border-top-color: var(--sl-line-color);
+	box-shadow: var(--shadow-l);
+}
+
+.story-loom-board-view .is-clickable {
+	cursor: pointer;
+}
+
+.story-loom-board-view .is-clickable:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+
+.story-loom-card-top {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+.story-loom-card-title {
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.story-loom-status-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	border: 1.5px solid var(--text-faint);
+}
+
+.story-loom-status-dot.is-draft {
+	border-color: var(--color-yellow);
+	background: var(--color-yellow);
+}
+
+.story-loom-status-dot.is-done {
+	border-color: var(--color-green);
+	background: var(--color-green);
+}
+
+.story-loom-card-meta {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.story-loom-card-icon {
+	display: inline-flex;
+}
+
+.story-loom-card-icon svg {
+	width: var(--icon-xs);
+	height: var(--icon-xs);
+}
+
+.story-loom-card-summary {
+	font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+	font-style: italic;
+	color: var(--text-muted);
+	line-height: 1.35;
+	display: -webkit-box;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.story-loom-board-empty {
+	margin: auto;
+	max-width: 26em;
+	padding: var(--size-4-8);
+	text-align: center;
+	color: var(--text-muted);
+}
+
+.story-loom-board-empty-icon svg {
+	width: 48px;
+	height: 48px;
+	color: var(--text-faint);
+}
+
+.story-loom-board-empty h3 {
+	color: var(--text-normal);
+}
+
+/* Merge modal: one row per plotline, kept tight. */
+.story-loom-modal .story-loom-compact {
+	padding: var(--size-4-1) 0;
+	border-top: none;
+}

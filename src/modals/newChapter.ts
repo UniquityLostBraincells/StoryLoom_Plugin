@@ -141,7 +141,7 @@ export class NewChapterModal extends Modal {
 
 			const typed = this.plotline.trim();
 			if (typed && this.createPlotline && !this.index.findPlotline(typed)) {
-				const note = await createPlotlineNote(this.app, this.settings, typed);
+				const note = await createPlotlineNote(this.app, this.settings, this.index, typed);
 				if (note) new Notice(`Created plotline note "${note.basename}".`);
 			}
 

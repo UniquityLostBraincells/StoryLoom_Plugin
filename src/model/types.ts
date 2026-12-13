@@ -96,8 +96,15 @@ export interface Plotline {
 	/** Lower-cased name, used for matching. */
 	key: string;
 	aliases: string[];
-	/** CSS color from frontmatter, or null to use the theme's accent color. */
+	/** CSS color from frontmatter (`color:`), or null if not set. */
 	color: string | null;
+	/** The color actually shown: `color` if set, otherwise one picked so plotlines differ. */
+	shownColor: string;
+	/**
+	 * Names of the plotlines this one continues from (`continues_from:`).
+	 * Two or more = a merge; two plotlines continuing from the same one = a split.
+	 */
+	from: string[];
 }
 
 export interface Entity {

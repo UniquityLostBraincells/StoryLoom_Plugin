@@ -5,6 +5,7 @@ import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
 import { hasNoStoryFolders, runSetup } from "./ops/setup";
 import { sceneDividerEditorExtension, sceneDividerPostProcessor } from "./views/sceneDivider";
+import { BOARD_VIEW_TYPE, BoardView } from "./views/board";
 import {
 	DEFAULT_SETTINGS,
 	StoryLoomSettingTab,
@@ -54,12 +55,11 @@ export default class StoryLoomPlugin extends Plugin {
 			callback: () => void this.runSetup(),
 		});
 
-		// TEMPORARY (step 2): lets you check the index is reading your notes.
-		// Removed once the plotline board exists.
+		this.registerView(BOARD_VIEW_TYPE, (leaf) => new BoardView(leaf, this));
 		this.addCommand({
-			id: "debug-show-index",
-			name: "Show story index (temporary test)",
-			callback: () => this.showIndexSummary(),
+			id: "open-plotline-board",
+			name: "Open plotline board",
+			callback: () => void this.openBoard(),
 		});
 
 		console.log("Story Loom loaded");
@@ -113,29 +113,15 @@ export default class StoryLoomPlugin extends Plugin {
 		});
 	}
 
-	private showIndexSummary(): void {
-		const s = this.index.snapshot;
-		const scenes = s.chapters.reduce((n, c) => n + c.scenes.length, 0);
-		const unmatched = s.chapters
-			.flatMap((c) => c.scenes)
-			.filter((sc) => sc.plotline && !sc.plotlineKey)
-			.map((sc) => sc.plotline!.name);
-
-		const lines = [
-			`Chapters: ${s.chapters.length} (${scenes} scenes)`,
-			`Plotlines: ${s.plotlines.map((p) => p.name).join(", ") || "none"}`,
-			`Characters/places/factions/lore: ${s.entities.length}`,
-		];
-		if (s.duplicateNumbers.length) lines.push(`⚠ Duplicate chapter numbers: ${s.duplicateNumbers.join(", ")}`);
-		if (unmatched.length) lines.push(`Plotlines with no note: ${[...new Set(unmatched)].join(", ")}`);
-
-		const msg = createFragment((frag) => {
-			frag.createEl("strong", { text: "Story Loom" });
-			for (const line of lines) frag.createDiv({ text: line });
-		});
-		new Notice(msg, 10000);
-		// Full details for checking: open the developer console (Ctrl+Shift+I).
-		console.log("Story Loom index", s);
+	/** Show the board: switch to it if it's already open, else open it in a new tab. */
+	async openBoard(): Promise<void> {
+		const { workspace } = this.app;
+		let leaf = workspace.getLeavesOfType(BOARD_VIEW_TYPE)[0];
+		if (!leaf) {
+			leaf = workspace.getLeaf("tab");
+			await leaf.setViewState({ type: BOARD_VIEW_TYPE, active: true });
+		}
+		await workspace.revealLeaf(leaf);
 	}
 
 	async loadSettings(): Promise<void> {

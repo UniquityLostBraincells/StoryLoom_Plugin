@@ -9,12 +9,14 @@
 
 import { App, Events, TAbstractFile, TFile, debounce, normalizePath } from "obsidian";
 import type { StoryLoomSettings } from "../settings";
+import { assignPlotlineColors } from "./colors";
 import {
 	basenameOf,
 	buildScenes,
 	normalizeKey,
 	parseAliases,
 	parseChapterFields,
+	parseLinkList,
 	parseText,
 } from "./parser";
 import {
@@ -130,6 +132,8 @@ export class StoryIndex extends Events {
 		}
 
 		plotlines.sort((a, b) => a.name.localeCompare(b.name));
+		const colors = assignPlotlineColors(plotlines);
+		for (const p of plotlines) p.shownColor = colors.get(p.key)!;
 		entities.sort((a, b) => a.name.localeCompare(b.name));
 
 		this.snapshot = { chapters, plotlines, entities, duplicateNumbers };
@@ -199,6 +203,8 @@ function toPlotline(file: TFile, fm: Record<string, unknown>): Plotline {
 		key: normalizeKey(name),
 		aliases: parseAliases(fm.aliases),
 		color: parseText(fm.color),
+		shownColor: "",
+		from: parseLinkList(fm.continues_from).map((l) => l.name),
 	};
 }
 

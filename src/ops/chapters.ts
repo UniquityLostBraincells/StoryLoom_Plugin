@@ -7,6 +7,7 @@ import type { StoryIndex } from "../model/index";
 import type { EntityType } from "../model/types";
 import { chapterFileName, nextChapterNumber, padWidth, safeTitle, summaryCallout } from "../model/format";
 import type { StoryLoomSettings } from "../settings";
+import { unusedPlotlineColor } from "../model/colors";
 
 /** Make sure a folder (and its parents) exists. */
 export async function ensureFolder(app: App, path: string): Promise<void> {
@@ -88,10 +89,16 @@ export async function createChapter(
 	return file;
 }
 
-/** Create Plotlines/<name>.md. Returns null if a note with that name already exists. */
+let recentColors: { color: string; at: number }[] = [];
+
+/**
+ * Create Plotlines/<name>.md with a color no other plotline uses.
+ * Returns null if a note with that name already exists.
+ */
 export async function createPlotlineNote(
 	app: App,
 	settings: StoryLoomSettings,
+	index: StoryIndex,
 	name: string
 ): Promise<TFile | null> {
 	const clean = safeTitle(name);
@@ -101,9 +108,15 @@ export async function createPlotlineNote(
 	if (app.vault.getAbstractFileByPath(path)) return null;
 
 	await ensureFolder(app, folder);
+	// Also avoid colors handed out a moment ago (e.g. two branches of one split),
+	// which the index hasn't picked up yet.
+	const now = Date.now();
+	recentColors = recentColors.filter((r) => now - r.at < 10_000);
+	const color = unusedPlotlineColor([...index.snapshot.plotlines.map((p) => p.shownColor), ...recentColors.map((r) => r.color)]);
+	recentColors.push({ color, at: now });
 	return app.vault.create(
 		path,
-		"---\ntype: plotline\ncolor: \n---\n\nWhat is this plotline about? Who is in it, and where is it heading?\n"
+		`---\ntype: plotline\ncolor: "${color}"\n---\n\nWhat is this plotline about? Who is in it, and where is it heading?\n`
 	);
 }
 

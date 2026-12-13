@@ -30,7 +30,7 @@ export function renderSceneDivider(index: StoryIndex, o: SceneOverrides): HTMLEl
 	if (o.cast?.length) chips.push(["users", o.cast.map((p) => p.name).join(", "), null]);
 	if (o.plotline) {
 		const note = index.findPlotline(o.plotline.name);
-		chips.push(["git-branch", o.plotline.name, note ? note.color ?? "var(--interactive-accent)" : null]);
+		chips.push(["git-branch", o.plotline.name, note ? note.shownColor : null]);
 	}
 	if (o.where) chips.push(["map-pin", o.where.name, null]);
 
