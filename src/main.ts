@@ -5,6 +5,7 @@ import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
 import { AppearancesModal } from "./modals/appearancesCheck";
 import { PairsModal } from "./modals/pairsCheck";
+import { RelationsModal } from "./modals/relationsCheck";
 import { hasNoStoryFolders, runSetup } from "./ops/setup";
 import { applyReorder } from "./ops/renumber";
 import { folderOf } from "./ops/renumberPlan";
@@ -92,6 +93,13 @@ export default class StoryLoomPlugin extends Plugin {
 			id: "show-pairs",
 			name: "Show which characters share scenes",
 			callback: () => new PairsModal(this.app, this.index.snapshot).open(),
+		});
+
+		// TEMPORARY (stage 2, step 3): check family and factions.
+		this.addCommand({
+			id: "show-relations",
+			name: "Show family and factions",
+			callback: () => new RelationsModal(this.app, this.index.snapshot).open(),
 		});
 
 		console.log("Story Loom loaded");

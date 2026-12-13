@@ -1,3 +1,5 @@
+import type { Faction, FamilyTie } from "./relations";
+
 /**
  * The shapes of the data Story Loom works out from your notes.
  *
@@ -180,4 +182,8 @@ export interface StorySnapshot {
 	duplicateNumbers: number[];
 	/** Pairs of characters who share scenes, most shared scenes first (stage 2). */
 	pairs: CharacterPair[];
+	/** Family ties as written in character notes (stage 2). Use familyOf() for one character's view, both sides. */
+	family: FamilyTie[];
+	/** Factions and their members, from `faction:` on characters and `leader:` on faction notes (stage 2). */
+	factions: Faction[];
 }
