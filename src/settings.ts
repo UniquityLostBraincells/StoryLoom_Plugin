@@ -24,6 +24,8 @@ export interface StoryLoomSettings {
 	padding: PaddingMode;
 	/** Set once the first-run "set up this story?" notice has been shown. */
 	setupPromptShown: boolean;
+	/** Where dots were dragged in the relationship graph, by character key (note path). */
+	graphPositions: Record<string, { x: number; y: number }>;
 }
 
 export const DEFAULT_SETTINGS: StoryLoomSettings = {
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: StoryLoomSettings = {
 	trackTime: false,
 	padding: "auto",
 	setupPromptShown: false,
+	graphPositions: {},
 };
 
 /** Labels and help text shown in the settings tab, in display order. */

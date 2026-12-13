@@ -12,6 +12,7 @@ import { folderOf } from "./ops/renumberPlan";
 import { chapterFileName, padWidth } from "./model/format";
 import { sceneDividerEditorExtension, sceneDividerPostProcessor } from "./views/sceneDivider";
 import { BOARD_VIEW_TYPE, BoardView } from "./views/board";
+import { GRAPH_VIEW_TYPE, GraphView } from "./views/graph";
 import {
 	DEFAULT_SETTINGS,
 	StoryLoomSettingTab,
@@ -73,6 +74,13 @@ export default class StoryLoomPlugin extends Plugin {
 			id: "open-plotline-board",
 			name: "Open plotline board",
 			callback: () => void this.openBoard(),
+		});
+
+		this.registerView(GRAPH_VIEW_TYPE, (leaf) => new GraphView(leaf, this));
+		this.addCommand({
+			id: "open-relationship-graph",
+			name: "Open relationship graph",
+			callback: () => void this.openView(GRAPH_VIEW_TYPE),
 		});
 
 		// TEMPORARY (stage 2, step 1): check who the index finds in each scene.
@@ -151,20 +159,37 @@ export default class StoryLoomPlugin extends Plugin {
 			this.registerEvent(this.index.on("changed", () => this.askAboutUnusedNotes()));
 			this.registerEvent(this.index.on("changed", () => this.checkChapterNames()));
 			this.registerEvent(
-				vault.on("rename", (f) => this.index.isStructural(f) && this.index.requestRebuild())
+				vault.on("rename", (f, oldPath) => {
+					this.moveGraphPosition(oldPath, f.path);
+					if (this.index.isStructural(f)) this.index.requestRebuild();
+				})
 			);
 		});
 	}
 
 	/** Show the board: switch to it if it's already open, else open it in a new tab. */
 	async openBoard(): Promise<void> {
+		await this.openView(BOARD_VIEW_TYPE);
+	}
+
+	/** Switch to a Story Loom view if it's already open, else open it in a new tab. */
+	async openView(type: string): Promise<void> {
 		const { workspace } = this.app;
-		let leaf = workspace.getLeavesOfType(BOARD_VIEW_TYPE)[0];
+		let leaf = workspace.getLeavesOfType(type)[0];
 		if (!leaf) {
 			leaf = workspace.getLeaf("tab");
-			await leaf.setViewState({ type: BOARD_VIEW_TYPE, active: true });
+			await leaf.setViewState({ type, active: true });
 		}
 		await workspace.revealLeaf(leaf);
+	}
+
+	/** A character note was renamed or moved: keep its dot where it was dragged in the graph. */
+	private moveGraphPosition(oldPath: string, newPath: string): void {
+		const positions = this.settings.graphPositions;
+		if (!positions[oldPath] || oldPath === newPath) return;
+		positions[newPath] = positions[oldPath];
+		delete positions[oldPath];
+		void this.saveData(this.settings);
 	}
 
 	async loadSettings(): Promise<void> {

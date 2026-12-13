@@ -590,3 +590,167 @@ body.story-loom-is-dragging * {
 	color: var(--text-warning);
 	font-size: var(--font-ui-smaller);
 }
+
+/* ------------------------------------------------------------------------
+   Relationship graph
+   ------------------------------------------------------------------------ */
+.story-loom-graph-view {
+	display: flex;
+	flex-direction: column;
+	padding: 0 !important;
+}
+
+.story-loom-graph-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-1) var(--size-4-4);
+	padding: var(--size-4-2) var(--size-4-4);
+	border-bottom: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.story-loom-graph-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+.story-loom-graph-legend-item.is-clickable {
+	cursor: pointer;
+}
+
+.story-loom-graph-legend-item.is-clickable:hover {
+	color: var(--text-normal);
+}
+
+.story-loom-graph-legend-line {
+	display: inline-block;
+	width: 22px;
+	border-top: 3px solid var(--text-muted);
+}
+
+.story-loom-graph-legend-line.is-named {
+	border-top: 2px dashed var(--text-faint);
+}
+
+.story-loom-graph-legend-line.is-family {
+	border-top: 2px solid var(--color-orange);
+}
+
+.story-loom-graph-legend-ring {
+	display: inline-block;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	border: 2.5px solid;
+}
+
+.story-loom-graph-canvas {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.story-loom-graph-svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+
+.story-loom-graph-svg.is-panning {
+	cursor: grabbing;
+}
+
+/* Lines */
+.story-loom-graph-edge {
+	stroke: var(--text-muted);
+	stroke-linecap: round;
+	opacity: 0.55;
+}
+
+.story-loom-graph-edge.is-named {
+	stroke: var(--text-faint);
+	stroke-dasharray: 4 5;
+	opacity: 0.6;
+}
+
+.story-loom-graph-family path {
+	fill: none;
+	stroke: var(--color-orange);
+	stroke-width: 2;
+	opacity: 0.85;
+}
+
+.story-loom-graph-family text {
+	fill: var(--color-orange);
+	font-size: 11px;
+	text-anchor: middle;
+	dominant-baseline: middle;
+	paint-order: stroke;
+	stroke: var(--background-primary);
+	stroke-width: 4px;
+	stroke-linejoin: round;
+}
+
+/* Dots */
+.story-loom-graph-node {
+	cursor: pointer;
+	outline: none;
+}
+
+.story-loom-graph-node.is-dragging {
+	cursor: grabbing;
+}
+
+.story-loom-graph-dot {
+	fill: var(--background-secondary);
+	stroke: var(--text-muted);
+	stroke-width: 1.5;
+}
+
+.story-loom-graph-node:hover .story-loom-graph-dot,
+.story-loom-graph-node:focus-visible .story-loom-graph-dot {
+	stroke: var(--interactive-accent);
+	stroke-width: 2.5;
+}
+
+.story-loom-graph-node.is-unwritten .story-loom-graph-dot {
+	stroke-dasharray: 3 3;
+	fill: var(--background-primary);
+}
+
+.story-loom-graph-ring {
+	fill: none;
+	stroke-width: 2.5;
+}
+
+.story-loom-graph-ring.is-leader {
+	stroke-width: 4;
+}
+
+.story-loom-graph-name {
+	fill: var(--text-normal);
+	font-size: 12px;
+	text-anchor: middle;
+	paint-order: stroke;
+	stroke: var(--background-primary);
+	stroke-width: 4px;
+	stroke-linejoin: round;
+	pointer-events: none;
+}
+
+/* Hovering a dot fades everything it isn't connected to. */
+.story-loom-graph-svg.is-focused .story-loom-graph-node:not(.is-near),
+.story-loom-graph-svg.is-focused .story-loom-graph-edge:not(.is-near),
+.story-loom-graph-svg.is-focused .story-loom-graph-family:not(.is-near) {
+	opacity: 0.15;
+}
+
+.story-loom-graph-svg.is-focused .story-loom-graph-edge.is-near {
+	opacity: 0.9;
+}
