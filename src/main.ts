@@ -4,6 +4,9 @@ import type { Chapter } from "./model/types";
 import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
 import { hasNoStoryFolders, runSetup } from "./ops/setup";
+import { applyReorder } from "./ops/renumber";
+import { folderOf } from "./ops/renumberPlan";
+import { chapterFileName, padWidth } from "./model/format";
 import { sceneDividerEditorExtension, sceneDividerPostProcessor } from "./views/sceneDivider";
 import { BOARD_VIEW_TYPE, BoardView } from "./views/board";
 import {
@@ -19,6 +22,13 @@ export default class StoryLoomPlugin extends Plugin {
 	private plotlinesToCheck = new Set<string>();
 	/** Character notes in the POV/cast of chapters that were just deleted. */
 	private charactersToCheck = new Set<string>();
+	/** True while chapters are being renumbered and renamed from the board. */
+	reordering = false;
+	/** Each chapter's "number|title" at the last rebuild, by path. Used to spot hand edits. */
+	private chapterKeys = new Map<string, string>();
+	/** Waiting or showing "rename to match?" offers, by chapter path. */
+	private renameTimers = new Map<string, number>();
+	private renameNotices = new Map<string, Notice>();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -69,6 +79,8 @@ export default class StoryLoomPlugin extends Plugin {
 		// Everything registered through this.register*/addCommand/addSettingTab
 		// is removed automatically by Obsidian when the plugin unloads.
 		this.index?.requestRebuild.cancel();
+		for (const t of this.renameTimers.values()) window.clearTimeout(t);
+		for (const n of this.renameNotices.values()) n.hide();
 		console.log("Story Loom unloaded");
 	}
 
@@ -107,6 +119,7 @@ export default class StoryLoomPlugin extends Plugin {
 				})
 			);
 			this.registerEvent(this.index.on("changed", () => this.askAboutUnusedNotes()));
+			this.registerEvent(this.index.on("changed", () => this.checkChapterNames()));
 			this.registerEvent(
 				vault.on("rename", (f) => this.index.isStructural(f) && this.index.requestRebuild())
 			);
@@ -138,6 +151,133 @@ export default class StoryLoomPlugin extends Plugin {
 		await this.saveData(this.settings);
 		// Folder names may have changed.
 		this.index?.requestRebuild();
+	}
+
+	// -----------------------------------------------------------------------
+	// Reordering chapters and keeping file names in sync
+	// -----------------------------------------------------------------------
+
+	/** Renumber and rename chapters so they follow `order` (all chapters, new reading order). */
+	async reorderChapters(order: Chapter[], moved: Chapter): Promise<void> {
+		if (this.reordering) {
+			new Notice("Story Loom is still moving chapters. Try again in a moment.");
+			return;
+		}
+		this.reordering = true;
+		try {
+			const r = await applyReorder(this.app, this.settings, order);
+			const num = r.changes.find((c) => c.path === moved.path)?.number ?? moved.number;
+			const renumbered = r.changes.filter((c) => c.numberChanged).length;
+			new Notice(
+				`Moved "${moved.title}" to chapter ${num}. ` +
+					`${renumbered} ${renumbered === 1 ? "chapter" : "chapters"} renumbered, ` +
+					`${r.renamed} ${r.renamed === 1 ? "file" : "files"} renamed.`
+			);
+			if (r.errors.length) {
+				console.error("Story Loom: problems while moving chapters", r.errors);
+				const msg = createFragment((el) => {
+					el.createEl("strong", { text: "Some chapters couldn't be updated" });
+					for (const err of r.errors) el.createDiv({ text: err });
+				});
+				new Notice(msg, 0);
+			}
+		} catch (e) {
+			console.error("Story Loom: couldn't move chapter", e);
+			new Notice(`Couldn't move the chapter. ${e instanceof Error ? e.message : String(e)}`, 10000);
+		} finally {
+			// Give Obsidian a moment to catch up before watching for hand edits again.
+			window.setTimeout(() => {
+				this.reordering = false;
+				this.index.requestRebuild();
+			}, 1500);
+		}
+	}
+
+	/**
+	 * After each rebuild: if a chapter's number or title changed (an edit by hand)
+	 * and its file name no longer matches, offer to rename the file.
+	 */
+	private checkChapterNames(): void {
+		const next = new Map<string, string>();
+		for (const c of this.index.snapshot.chapters) {
+			const key = `${c.number}|${c.title}`;
+			next.set(c.path, key);
+			const prev = this.chapterKeys.get(c.path);
+			if (this.reordering || prev === undefined || prev === key) continue;
+			if (this.expectedBasename(c) !== null) this.scheduleRenameOffer(c.path);
+		}
+		this.chapterKeys = next;
+	}
+
+	/** The file name (no ".md") this chapter should have, or null if it already has it. */
+	private expectedBasename(c: Chapter): string | null {
+		if (c.number === null) return null;
+		const biggest = Math.max(0, ...this.index.snapshot.chapters.map((x) => x.number ?? 0));
+		const name = chapterFileName(c.number, c.title, padWidth(this.settings.padding, biggest));
+		return name === c.basename ? null : name;
+	}
+
+	/** Wait until typing stops, then offer the rename. */
+	private scheduleRenameOffer(path: string): void {
+		const old = this.renameTimers.get(path);
+		if (old !== undefined) window.clearTimeout(old);
+		this.renameNotices.get(path)?.hide();
+		this.renameNotices.delete(path);
+		this.renameTimers.set(
+			path,
+			window.setTimeout(() => {
+				this.renameTimers.delete(path);
+				this.offerRename(path);
+			}, 2000)
+		);
+	}
+
+	private offerRename(path: string): void {
+		if (this.reordering) return;
+		const chapter = this.index.snapshot.chapters.find((c) => c.path === path);
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!chapter || !(file instanceof TFile)) return;
+		const name = this.expectedBasename(chapter);
+		if (name === null) return;
+
+		let yes!: HTMLButtonElement;
+		let no!: HTMLButtonElement;
+		const msg = createFragment((el) => {
+			el.createEl("strong", { text: `Chapter ${chapter.number} · ${chapter.title}` });
+			el.createDiv({ text: `The file is still called "${file.basename}". Rename it to "${name}" to match?` });
+			const buttons = el.createDiv({ cls: "story-loom-notice-buttons" });
+			yes = buttons.createEl("button", { text: "Rename", cls: "mod-cta" });
+			no = buttons.createEl("button", { text: "Keep the old name" });
+		});
+		const notice = new Notice(msg, 0);
+		this.renameNotices.set(path, notice);
+		const close = () => {
+			notice.hide();
+			if (this.renameNotices.get(path) === notice) this.renameNotices.delete(path);
+		};
+
+		yes.addEventListener("click", (e) => {
+			e.stopPropagation();
+			close();
+			const folder = folderOf(file.path);
+			const target = `${folder === "" ? "" : folder + "/"}${name}.md`;
+			const existing = this.app.vault.getAbstractFileByPath(target);
+			if (existing && existing !== file) {
+				new Notice(`Couldn't rename: a note called "${target}" already exists.`);
+				return;
+			}
+			void this.app.fileManager.renameFile(file, target).then(
+				() => new Notice(`Renamed to "${name}".`),
+				(err) => {
+					console.error("Story Loom: couldn't rename chapter", err);
+					new Notice(`Couldn't rename "${file.basename}".`);
+				}
+			);
+		});
+		no.addEventListener("click", (e) => {
+			e.stopPropagation();
+			close();
+		});
 	}
 
 	/** Character note paths for everyone in a chapter's POV and cast lists. */

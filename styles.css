@@ -518,3 +518,31 @@
 	padding: var(--size-4-1) 0;
 	border-top: none;
 }
+
+/* Dragging chapter headers to reorder chapters */
+.story-loom-map-col.is-draggable {
+	cursor: grab;
+	user-select: none;
+	touch-action: none;
+}
+
+.story-loom-map-col.is-dragging {
+	z-index: 2;
+	cursor: grabbing;
+	background: var(--background-modifier-hover);
+	box-shadow: var(--shadow-s);
+	opacity: 0.9;
+}
+
+body.story-loom-is-dragging,
+body.story-loom-is-dragging * {
+	cursor: grabbing !important;
+}
+
+.story-loom-map-col.is-drop-before {
+	box-shadow: inset 3px 0 0 var(--interactive-accent);
+}
+
+.story-loom-map-col.is-drop-after {
+	box-shadow: inset -3px 0 0 var(--interactive-accent);
+}

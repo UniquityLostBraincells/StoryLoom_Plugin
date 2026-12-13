@@ -3,8 +3,10 @@
  * scene to its last, with the scene cards sitting on it. Chapters run left to
  * right. Lines that continue from others (merges and splits) are joined by curves.
  *
- * It never changes chapters or scenes. The only edits it can make are to
+ * Dragging a chapter's header reorders chapters: the plugin renumbers them and
+ * renames their files (see ops/renumber.ts). Apart from that it only edits
  * plotline notes: creating one, or setting/removing `continues_from`.
+ * It never changes the text of a chapter.
  */
 
 import { ItemView, Keymap, MarkdownView, Menu, Notice, TFile, WorkspaceLeaf, setIcon } from "obsidian";
@@ -15,6 +17,7 @@ import { CARD_H, CARD_W, type MapCard, type MapLine, buildPlotlineMap } from "..
 import type { Chapter } from "../model/types";
 import { createPlotlineNote } from "../ops/chapters";
 import { unlinkPlotlines } from "../ops/plotlines";
+import { moveItem } from "../ops/renumberPlan";
 
 export const BOARD_VIEW_TYPE = "story-loom-board";
 
@@ -179,6 +182,117 @@ export class BoardView extends ItemView {
 			badge.setAttr("aria-label", `Another chapter is also number ${chapter.number}`);
 		}
 		this.makeClickable(head, (evt) => void this.openChapter(chapter, 0, evt));
+		this.makeDraggable(head, i);
+	}
+
+	// -----------------------------------------------------------------------
+	// Dragging chapter headers to reorder chapters
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Press on a header and move the mouse to drag it. Uses plain pointer events
+	 * rather than HTML5 drag and drop, which Obsidian's own file dragging gets in
+	 * the way of. A press without moving is still a click that opens the chapter.
+	 */
+	private makeDraggable(head: HTMLElement, i: number): void {
+		if (this.plugin.index.snapshot.chapters.length < 2 || this.plugin.reordering) return;
+		head.addClass("is-draggable");
+		head.setAttr("aria-label", `${head.getAttr("aria-label") ?? ""} (drag to move it)`.trim());
+
+		let startX = 0;
+		let pointerId: number | null = null;
+		let dragging = false;
+		let before: number | null = null;
+		let swallowClick = false;
+
+		// Stop the click that follows a drag from opening the chapter.
+		head.addEventListener(
+			"click",
+			(evt) => {
+				if (!swallowClick) return;
+				swallowClick = false;
+				evt.stopImmediatePropagation();
+				evt.preventDefault();
+			},
+			true
+		);
+
+		head.addEventListener("pointerdown", (evt) => {
+			if (evt.button !== 0 || this.plugin.reordering) return;
+			startX = evt.clientX;
+			pointerId = evt.pointerId;
+			dragging = false;
+			before = null;
+		});
+
+		head.addEventListener("pointermove", (evt) => {
+			if (pointerId !== evt.pointerId) return;
+			const dx = evt.clientX - startX;
+			if (!dragging) {
+				if (Math.abs(dx) < 6) return;
+				dragging = true;
+				head.setPointerCapture(evt.pointerId);
+				head.addClass("is-dragging");
+				document.body.addClass("story-loom-is-dragging");
+			}
+			evt.preventDefault();
+			this.autoScroll(evt.clientX);
+			head.style.transform = `translateX(${evt.clientX - startX}px)`;
+			before = this.dropIndex(evt.clientX, i);
+			this.markDrop(before);
+		});
+
+		const finish = (evt: PointerEvent, cancelled: boolean) => {
+			if (pointerId !== evt.pointerId) return;
+			pointerId = null;
+			if (!dragging) return;
+			dragging = false;
+			swallowClick = true;
+			window.setTimeout(() => (swallowClick = false), 0);
+			if (head.hasPointerCapture(evt.pointerId)) head.releasePointerCapture(evt.pointerId);
+			head.style.transform = "";
+			head.removeClass("is-dragging");
+			document.body.removeClass("story-loom-is-dragging");
+			this.markDrop(null);
+			if (cancelled || before === null || before === i || before === i + 1) return; // no move
+			const chapters = this.plugin.index.snapshot.chapters;
+			void this.plugin.reorderChapters(moveItem(chapters, i, before), chapters[i]);
+		};
+		head.addEventListener("pointerup", (evt) => finish(evt, false));
+		head.addEventListener("pointercancel", (evt) => finish(evt, true));
+	}
+
+	/** The column index the dragged chapter would be placed before, from the pointer's x. */
+	private dropIndex(clientX: number, from: number): number {
+		const heads = this.headerCols();
+		for (let j = 0; j < heads.length; j++) {
+			if (j === from) continue;
+			const r = heads[j].getBoundingClientRect();
+			if (clientX < r.left + r.width / 2) return j;
+		}
+		return heads.length;
+	}
+
+	/** Show a bar where the chapter would land. */
+	private markDrop(before: number | null): void {
+		const heads = this.headerCols();
+		heads.forEach((h) => h.removeClass("is-drop-before", "is-drop-after"));
+		if (before === null) return;
+		if (before < heads.length) heads[before].addClass("is-drop-before");
+		else heads[heads.length - 1]?.addClass("is-drop-after");
+	}
+
+	private headerCols(): HTMLElement[] {
+		return Array.from(this.contentEl.querySelectorAll<HTMLElement>(".story-loom-map-col"));
+	}
+
+	/** Scroll the board sideways while dragging near its left or right edge. */
+	private autoScroll(clientX: number): void {
+		if (!this.scroller) return;
+		const r = this.scroller.getBoundingClientRect();
+		const edge = 48;
+		if (clientX < r.left + edge) this.scroller.scrollLeft -= 12;
+		else if (clientX > r.right - edge) this.scroller.scrollLeft += 12;
 	}
 
 	private renderLine(svg: SVGSVGElement, canvas: HTMLElement, line: MapLine, all: MapLine[]): void {
