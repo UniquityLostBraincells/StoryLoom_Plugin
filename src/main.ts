@@ -3,9 +3,6 @@ import { StoryIndex } from "./model/index";
 import type { Chapter } from "./model/types";
 import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
-import { AppearancesModal } from "./modals/appearancesCheck";
-import { PairsModal } from "./modals/pairsCheck";
-import { RelationsModal } from "./modals/relationsCheck";
 import { hasNoStoryFolders, runSetup } from "./ops/setup";
 import { applyReorder } from "./ops/renumber";
 import { folderOf } from "./ops/renumberPlan";
@@ -81,33 +78,6 @@ export default class StoryLoomPlugin extends Plugin {
 			id: "open-relationship-graph",
 			name: "Open relationship graph",
 			callback: () => void this.openView(GRAPH_VIEW_TYPE),
-		});
-
-		// TEMPORARY (stage 2, step 1): check who the index finds in each scene.
-		this.addCommand({
-			id: "show-appearances",
-			name: "Show who appears in this chapter",
-			checkCallback: (checking) => {
-				const file = this.app.workspace.getActiveFile();
-				const chapter = file ? this.index.snapshot.chapters.find((c) => c.path === file.path) : null;
-				if (!chapter) return false;
-				if (!checking) new AppearancesModal(this.app, chapter).open();
-				return true;
-			},
-		});
-
-		// TEMPORARY (stage 2, step 2): check which characters share scenes.
-		this.addCommand({
-			id: "show-pairs",
-			name: "Show which characters share scenes",
-			callback: () => new PairsModal(this.app, this.index.snapshot).open(),
-		});
-
-		// TEMPORARY (stage 2, step 3): check family and factions.
-		this.addCommand({
-			id: "show-relations",
-			name: "Show family and factions",
-			callback: () => new RelationsModal(this.app, this.index.snapshot).open(),
 		});
 
 		console.log("Story Loom loaded");

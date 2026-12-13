@@ -184,6 +184,8 @@ export interface StorySnapshot {
 	pairs: CharacterPair[];
 	/** Family ties as written in character notes (stage 2). Use familyOf() for one character's view, both sides. */
 	family: FamilyTie[];
+	/** Other named relationships (friend, rival...) from `relationships:` in character notes (stage 2). */
+	relationships: FamilyTie[];
 	/** Factions and their members, from `faction:` on characters and `leader:` on faction notes (stage 2). */
 	factions: Faction[];
 }

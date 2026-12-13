@@ -6,7 +6,8 @@
  * - A line between characters who share scenes. Thicker for more shared
  *   scenes; solid if they are ever both there (POV or cast), faint if they are
  *   only ever named or linked together.
- * - A labelled family line for each family tie, even without shared scenes.
+ * - A labelled family line for each family tie, even without shared scenes,
+ *   and the same for named relationships (`relationships:`), in another colour.
  * - Coloured rings round the dots of faction members.
  *
  * Positions come from a simple force layout: dots push each other apart, lines
@@ -61,6 +62,8 @@ export interface GraphData {
 	nodes: GraphNode[];
 	sceneEdges: SceneEdge[];
 	familyEdges: FamilyEdge[];
+	/** Named relationships (friend, rival...), drawn like family in another colour. */
+	relationshipEdges: FamilyEdge[];
 	factions: GraphFaction[];
 }
 
@@ -70,6 +73,7 @@ export interface GraphInput {
 	entities: { path: string; name: string; type: string; frontmatter: Record<string, unknown> }[];
 	pairs: CharacterPair[];
 	family: FamilyTie[];
+	relationships?: FamilyTie[];
 	factions: Faction[];
 }
 
@@ -87,7 +91,7 @@ export function buildGraph(input: GraphInput): GraphData {
 			for (const a of s.appearances) if (a.type === "character") node(a.key, a.name, a.path).scenes++;
 		}
 	}
-	for (const t of input.family) {
+	for (const t of [...input.family, ...(input.relationships ?? [])]) {
 		node(t.from.key, t.from.name, t.from.path);
 		node(t.to.key, t.to.name, t.to.path);
 	}
@@ -117,9 +121,14 @@ export function buildGraph(input: GraphInput): GraphData {
 	return {
 		nodes: [...nodes.values()].sort((a, b) => a.name.localeCompare(b.name)),
 		sceneEdges: input.pairs.map((p) => ({ a: p.a.key, b: p.b.key, scenes: p.scenes.length, present: p.present })),
-		familyEdges: input.family.map((t) => ({ from: t.from.key, to: t.to.key, label: t.label, opposite: t.opposite })),
+		familyEdges: input.family.map(toEdge),
+		relationshipEdges: (input.relationships ?? []).map(toEdge),
 		factions,
 	};
+}
+
+function toEdge(t: FamilyTie): FamilyEdge {
+	return { from: t.from.key, to: t.to.key, label: t.label, opposite: t.opposite };
 }
 
 // ---------------------------------------------------------------------------
@@ -273,6 +282,7 @@ export function layoutLinks(graph: GraphData): LayoutLink[] {
 	return [
 		...graph.sceneEdges.map((e) => ({ a: e.a, b: e.b, weight: 0.6 + Math.log2(1 + e.scenes) * 0.4 })),
 		...graph.familyEdges.map((e) => ({ a: e.from, b: e.to, weight: 0.8 })),
+		...graph.relationshipEdges.map((e) => ({ a: e.from, b: e.to, weight: 0.6 })),
 	];
 }
 

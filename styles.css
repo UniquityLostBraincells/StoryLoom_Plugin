@@ -547,50 +547,6 @@ body.story-loom-is-dragging * {
 	box-shadow: inset -3px 0 0 var(--interactive-accent);
 }
 
-/* TEMPORARY (stage 2, step 1): "Show who appears in this chapter" */
-.story-loom-appearances-scene {
-	margin-bottom: var(--size-4-4);
-}
-
-.story-loom-appearances-scene h4 {
-	margin: 0 0 var(--size-4-2);
-}
-
-.story-loom-appearances-row {
-	display: flex;
-	gap: var(--size-4-3);
-	margin-bottom: var(--size-4-1);
-}
-
-.story-loom-appearances-label {
-	flex: 0 0 6.5em;
-	color: var(--text-muted);
-	font-size: var(--font-ui-small);
-}
-
-.story-loom-appearances-items {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--size-4-1) var(--size-4-3);
-}
-
-.story-loom-appearances-item {
-	display: inline-flex;
-	gap: var(--size-4-1);
-	align-items: baseline;
-}
-
-.story-loom-appearances-how,
-.story-loom-appearances-empty {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-}
-
-.story-loom-appearances-nonote {
-	color: var(--text-warning);
-	font-size: var(--font-ui-smaller);
-}
-
 /* ------------------------------------------------------------------------
    Relationship graph
    ------------------------------------------------------------------------ */
@@ -646,9 +602,16 @@ body.story-loom-is-dragging * {
 	border: 2.5px solid;
 }
 
+.story-loom-graph-row {
+	display: flex;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
 .story-loom-graph-canvas {
 	position: relative;
 	flex: 1 1 auto;
+	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
 }
@@ -753,4 +716,89 @@ body.story-loom-is-dragging * {
 
 .story-loom-graph-svg.is-focused .story-loom-graph-edge.is-near {
 	opacity: 0.9;
+}
+
+/* Named relationships: like family, in purple */
+.story-loom-graph-family.is-relationship path {
+	stroke: var(--color-purple);
+	stroke-dasharray: 6 3;
+}
+
+.story-loom-graph-family.is-relationship text {
+	fill: var(--color-purple);
+}
+
+.story-loom-graph-legend-line.is-relationship {
+	border-top: 2px dashed var(--color-purple);
+}
+
+/* Suggestions panel */
+.story-loom-graph-panel {
+	flex: 0 0 260px;
+	overflow-y: auto;
+	padding: var(--size-4-3);
+	border-left: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+}
+
+.story-loom-graph-panel-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	font-weight: var(--font-semibold);
+	margin-bottom: var(--size-4-1);
+}
+
+.story-loom-graph-panel-intro {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	margin-bottom: var(--size-4-3);
+}
+
+.story-loom-graph-suggestion {
+	padding: var(--size-4-2) var(--size-4-3);
+	margin-bottom: var(--size-4-2);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+}
+
+.story-loom-graph-suggestion:hover {
+	border-color: var(--interactive-accent);
+}
+
+.story-loom-graph-suggestion-names {
+	font-weight: var(--font-semibold);
+}
+
+.story-loom-graph-suggestion-count {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	margin-bottom: var(--size-4-2);
+}
+
+.story-loom-graph-suggestion-buttons {
+	display: flex;
+	gap: var(--size-4-2);
+}
+
+.story-loom-graph-suggestion-buttons button {
+	font-size: var(--font-ui-smaller);
+}
+
+/* Name this relationship */
+.story-loom-name-sentence {
+	font-size: var(--font-ui-medium);
+	padding: var(--size-4-2) 0 var(--size-4-3);
+}
+
+.story-loom-hint {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	padding-bottom: var(--size-4-2);
+}
+
+.story-loom-setting-unit {
+	color: var(--text-muted);
+	margin-left: var(--size-4-2);
 }

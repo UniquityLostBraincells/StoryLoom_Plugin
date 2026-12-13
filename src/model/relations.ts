@@ -149,13 +149,27 @@ function makeResolver(entities: RelationEntity[], type: EntityType) {
 	};
 }
 
+/** Family ties, from `family:` in character notes. */
 export function findFamily(entities: RelationEntity[]): FamilyTie[] {
+	return findTies(entities, "family");
+}
+
+/**
+ * Other named relationships (friend, rival, mentor...), from `relationships:` in
+ * character notes. Same format and rules as `family:`, kept apart so the graph
+ * can draw them differently.
+ */
+export function findRelationships(entities: RelationEntity[]): FamilyTie[] {
+	return findTies(entities, "relationships");
+}
+
+function findTies(entities: RelationEntity[], field: "family" | "relationships"): FamilyTie[] {
 	const resolve = makeResolver(entities, "character");
 	const ties: FamilyTie[] = [];
 	for (const e of entities) {
 		if (e.type !== "character") continue;
 		const from: PairMember = { key: e.path, name: e.name, path: e.path };
-		for (const [rawLabel, names] of familyEntries(e.frontmatter.family)) {
+		for (const [rawLabel, names] of familyEntries(e.frontmatter[field])) {
 			const label = singularLabel(rawLabel);
 			const known = oppositeOf(label);
 			for (const n of names) {

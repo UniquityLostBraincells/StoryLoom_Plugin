@@ -26,6 +26,10 @@ export interface StoryLoomSettings {
 	setupPromptShown: boolean;
 	/** Where dots were dragged in the relationship graph, by character key (note path). */
 	graphPositions: Record<string, { x: number; y: number }>;
+	/** Suggest naming a relationship once two characters are both there in this many scenes. */
+	suggestAfterScenes: number;
+	/** Suggestions the writer said "Don't ask" to (see suggestionId). */
+	dismissedSuggestions: string[];
 }
 
 export const DEFAULT_SETTINGS: StoryLoomSettings = {
@@ -42,6 +46,8 @@ export const DEFAULT_SETTINGS: StoryLoomSettings = {
 	padding: "auto",
 	setupPromptShown: false,
 	graphPositions: {},
+	suggestAfterScenes: 3,
+	dismissedSuggestions: [],
 };
 
 /** Labels and help text shown in the settings tab, in display order. */
@@ -123,6 +129,46 @@ export class StoryLoomSettingTab extends PluginSettingTab {
 						this.plugin.settings.padding =
 							value === "auto" ? "auto" : (Number(value) as 2 | 3 | 4);
 						await this.plugin.saveSettings();
+					})
+			);
+
+		// --- Relationship graph -------------------------------------------
+		new Setting(containerEl).setName("Relationship graph").setHeading();
+
+		new Setting(containerEl)
+			.setName("Suggest naming a relationship after")
+			.setDesc(
+				"The graph suggests naming a relationship when two characters are both there (POV or cast) in at least this many scenes, and have no family tie or relationship yet."
+			)
+			.addText((text) => {
+				text.inputEl.type = "number";
+				text.inputEl.min = "1";
+				text.inputEl.addClass("story-loom-number-input");
+				text.setValue(String(this.plugin.settings.suggestAfterScenes)).onChange(async (value) => {
+					const n = parseInt(value, 10);
+					if (!Number.isInteger(n) || n < 1) return;
+					this.plugin.settings.suggestAfterScenes = n;
+					await this.plugin.saveSettings();
+				});
+			})
+			.then((s) => s.controlEl.createSpan({ cls: "story-loom-setting-unit", text: "scenes" }));
+
+		const dismissed = this.plugin.settings.dismissedSuggestions.length;
+		new Setting(containerEl)
+			.setName("Dismissed suggestions")
+			.setDesc(
+				dismissed
+					? `You've said "Don't ask" to ${dismissed} ${dismissed === 1 ? "pair" : "pairs"}. Bring them back to see them again.`
+					: "None. Pairs you dismiss in the graph are listed here."
+			)
+			.addButton((btn) =>
+				btn
+					.setButtonText("Bring back")
+					.setDisabled(dismissed === 0)
+					.onClick(async () => {
+						this.plugin.settings.dismissedSuggestions = [];
+						await this.plugin.saveSettings();
+						this.display();
 					})
 			);
 

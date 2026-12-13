@@ -2,14 +2,19 @@
  * The relationship graph view: characters as dots, shared scenes as lines,
  * family as labelled lines, factions as coloured rings.
  *
+ * A Suggestions panel beside it offers to name relationships for characters
+ * who are often together. Naming one writes `relationships:` in one character's
+ * note; nothing else here changes notes.
+ *
  * Drag a dot to move it (its place is remembered for this vault), drag the
  * background to pan, scroll to zoom, click a dot to open the character's note.
- * It never changes any note.
  */
 
 import { ItemView, Keymap, Notice, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
+import { NameRelationshipModal } from "../modals/nameRelationship";
 import type StoryLoomPlugin from "../main";
 import {
+	type FamilyEdge,
 	type GraphData,
 	type GraphNode,
 	type Point,
@@ -19,6 +24,7 @@ import {
 	layoutLinks,
 	nodeRadius,
 } from "../model/graph";
+import { type Suggestion, findSuggestions } from "../model/suggestions";
 
 export const GRAPH_VIEW_TYPE = "story-loom-graph";
 
@@ -44,6 +50,7 @@ export class GraphView extends ItemView {
 	private edgeLayer: SVGGElement | null = null;
 	private view = { x: 0, y: 0, k: 1 };
 	private hasFitted = false;
+	private showSuggestions = true;
 
 	private readonly savePositions = debounce(() => void this.plugin.saveData(this.plugin.settings), 500, true);
 
@@ -99,6 +106,19 @@ export class GraphView extends ItemView {
 		const n = data.nodes.length;
 		if (n) count.setText(`${n} ${n === 1 ? "character" : "characters"}`);
 		this.toolbarButton(bar, "maximize", "Fit", "Fit the whole graph in view", () => this.fit());
+		const suggestions = this.suggestions();
+		if (suggestions.length) {
+			this.toolbarButton(
+				bar,
+				"lightbulb",
+				`Suggestions (${suggestions.length})`,
+				"Show or hide relationship suggestions",
+				() => {
+					this.showSuggestions = !this.showSuggestions;
+					this.render();
+				}
+			);
+		}
 		this.toolbarButton(bar, "shuffle", "Re-arrange", "Forget where dots were dragged and lay the graph out again", () =>
 			this.rearrange()
 		);
@@ -127,7 +147,9 @@ export class GraphView extends ItemView {
 		);
 
 		// --- Canvas ---
-		const wrap = el.createDiv({ cls: "story-loom-graph-canvas" });
+		const row = el.createDiv({ cls: "story-loom-graph-row" });
+		const wrap = row.createDiv({ cls: "story-loom-graph-canvas" });
+		if (this.showSuggestions && suggestions.length) this.renderSuggestions(row, suggestions);
 		const svg = document.createElementNS(SVG_NS, "svg");
 		svg.setAttribute("class", "story-loom-graph-svg");
 		wrap.appendChild(svg);
@@ -156,6 +178,7 @@ export class GraphView extends ItemView {
 		key("is-present", "Share scenes", "Both are there (POV or cast). Thicker = more scenes together.");
 		key("is-named", "Only named together", "They share scenes, but one is only named or linked, never both there.");
 		key("is-family", "Family", "From family: in character notes.");
+		if (data.relationshipEdges.length) key("is-relationship", "Relationship", "From relationships: in character notes (friend, rival…).");
 		for (const f of data.factions) {
 			const item = legend.createSpan({ cls: "story-loom-graph-legend-item", attr: { "aria-label": `Ring = member of ${f.name}` } });
 			const ring = item.createSpan({ cls: "story-loom-graph-legend-ring" });
@@ -237,31 +260,86 @@ export class GraphView extends ItemView {
 				(e.present > 0 ? `, both there in ${e.present}` : ", only named together");
 		}
 
-		for (const e of data.familyEdges) {
-			const p = this.pos.get(e.from);
-			const q = this.pos.get(e.to);
-			if (!p || !q) continue;
-			// A gentle curve, so it doesn't hide a shared-scenes line between the same two.
-			const mx = (p.x + q.x) / 2;
-			const my = (p.y + q.y) / 2;
-			const dx = q.x - p.x;
-			const dy = q.y - p.y;
-			const len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
-			const bend = Math.min(30, len * 0.15);
-			const cx = mx - (dy / len) * bend;
-			const cy = my + (dx / len) * bend;
-			const g = this.svgEl(layer, "g", { class: "story-loom-graph-family", "data-a": e.from, "data-b": e.to });
-			this.svgEl(g, "path", { d: `M ${p.x} ${p.y} Q ${cx} ${cy} ${q.x} ${q.y}` });
-			// The label sits towards the person it names: "sister" near Mira.
-			const t = 0.68;
-			const lx = (1 - t) * (1 - t) * p.x + 2 * (1 - t) * t * cx + t * t * q.x;
-			const ly = (1 - t) * (1 - t) * p.y + 2 * (1 - t) * t * cy + t * t * q.y;
-			const label = this.svgEl(g, "text", { x: String(lx), y: String(ly) });
-			label.textContent = e.label;
-			const from = names.get(e.from);
-			const to = names.get(e.to);
-			this.svgEl(g, "title").textContent =
-				`${to} is ${from}'s ${e.label}` + (e.opposite ? ` (so ${from} is ${to}'s ${e.opposite})` : "");
+		for (const e of data.familyEdges) this.drawTie(layer, e, names, "story-loom-graph-family", 1);
+		// Named relationships curve the other way, so they don't sit on top of family.
+		for (const e of data.relationshipEdges) this.drawTie(layer, e, names, "story-loom-graph-family is-relationship", -1);
+	}
+
+	/** A labelled, gently curved line for a family tie or named relationship. */
+	private drawTie(layer: SVGGElement, e: FamilyEdge, names: Map<string, string>, cls: string, side: 1 | -1): void {
+		const p = this.pos.get(e.from);
+		const q = this.pos.get(e.to);
+		if (!p || !q) return;
+		// A gentle curve, so it doesn't hide a shared-scenes line between the same two.
+		const mx = (p.x + q.x) / 2;
+		const my = (p.y + q.y) / 2;
+		const dx = q.x - p.x;
+		const dy = q.y - p.y;
+		const len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+		const bend = Math.min(30, len * 0.15) * side;
+		const cx = mx - (dy / len) * bend;
+		const cy = my + (dx / len) * bend;
+		const g = this.svgEl(layer, "g", { class: cls, "data-a": e.from, "data-b": e.to });
+		this.svgEl(g, "path", { d: `M ${p.x} ${p.y} Q ${cx} ${cy} ${q.x} ${q.y}` });
+		// The label sits towards the person it names: "sister" near Mira.
+		const t = 0.68;
+		const lx = (1 - t) * (1 - t) * p.x + 2 * (1 - t) * t * cx + t * t * q.x;
+		const ly = (1 - t) * (1 - t) * p.y + 2 * (1 - t) * t * cy + t * t * q.y;
+		const label = this.svgEl(g, "text", { x: String(lx), y: String(ly) });
+		label.textContent = e.label;
+		const from = names.get(e.from);
+		const to = names.get(e.to);
+		this.svgEl(g, "title").textContent =
+			`${to} is ${from}'s ${e.label}` + (e.opposite ? ` (so ${from} is ${to}'s ${e.opposite})` : "");
+	}
+
+	// -----------------------------------------------------------------------
+	// Suggestions
+	// -----------------------------------------------------------------------
+
+	private suggestions(): Suggestion[] {
+		const snap = this.plugin.index.snapshot;
+		const s = this.plugin.settings;
+		return findSuggestions(snap.pairs, [...snap.family, ...snap.relationships], s.suggestAfterScenes, s.dismissedSuggestions);
+	}
+
+	private renderSuggestions(row: HTMLElement, list: Suggestion[]): void {
+		const panel = row.createDiv({ cls: "story-loom-graph-panel" });
+		const head = panel.createDiv({ cls: "story-loom-graph-panel-head" });
+		head.createSpan({ text: "Suggestions" });
+		const close = head.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "Hide suggestions" } });
+		setIcon(close, "x");
+		close.addEventListener("click", () => {
+			this.showSuggestions = false;
+			this.render();
+		});
+		panel.createDiv({
+			cls: "story-loom-graph-panel-intro",
+			text: "These characters are often in scenes together. Want to say how they're connected? It's optional.",
+		});
+
+		for (const s of list) {
+			const item = panel.createDiv({ cls: "story-loom-graph-suggestion" });
+			item.createDiv({ cls: "story-loom-graph-suggestion-names", text: `${s.a.name} & ${s.b.name}` });
+			item.createDiv({
+				cls: "story-loom-graph-suggestion-count",
+				text: `Together in ${s.present} ${s.present === 1 ? "scene" : "scenes"}`,
+			});
+			item.addEventListener("pointerenter", () => {
+				this.highlight(s.a.key);
+				this.drawn.get(s.b.key)?.g.addClass("is-near");
+			});
+			item.addEventListener("pointerleave", () => this.highlight(null));
+
+			const buttons = item.createDiv({ cls: "story-loom-graph-suggestion-buttons" });
+			const name = buttons.createEl("button", { text: "Name it", cls: "mod-cta" });
+			name.addEventListener("click", () => new NameRelationshipModal(this.app, s, () => undefined).open());
+			const later = buttons.createEl("button", { text: "Don't ask", attr: { "aria-label": "Don't suggest this pair again (you can bring it back in settings)" } });
+			later.addEventListener("click", () => {
+				this.plugin.settings.dismissedSuggestions.push(s.id);
+				void this.plugin.saveData(this.plugin.settings);
+				this.render();
+			});
 		}
 	}
 

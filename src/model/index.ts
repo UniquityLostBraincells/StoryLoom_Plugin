@@ -12,7 +12,7 @@ import type { StoryLoomSettings } from "../settings";
 import { assignPlotlineColors } from "./colors";
 import { buildMatcher, findAppearances, proseLines } from "./appearances";
 import { findPairs } from "./together";
-import { findFactions, findFamily } from "./relations";
+import { findFactions, findFamily, findRelationships } from "./relations";
 import {
 	basenameOf,
 	buildScenes,
@@ -34,7 +34,7 @@ import {
 	type StorySnapshot,
 } from "./types";
 
-const EMPTY: StorySnapshot = { chapters: [], plotlines: [], entities: [], duplicateNumbers: [], pairs: [], family: [], factions: [] };
+const EMPTY: StorySnapshot = { chapters: [], plotlines: [], entities: [], duplicateNumbers: [], pairs: [], family: [], relationships: [], factions: [] };
 
 /** How long to wait after the last change before rebuilding. */
 const REBUILD_DELAY_MS = 300;
@@ -158,6 +158,7 @@ export class StoryIndex extends Events {
 			duplicateNumbers,
 			pairs: findPairs(chapters),
 			family: findFamily(entities),
+			relationships: findRelationships(entities),
 			factions: findFactions(entities),
 		};
 		this.trigger("changed", this.snapshot);
