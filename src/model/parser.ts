@@ -59,6 +59,60 @@ export function parseLinkOrText(value: unknown): LinkOrText | null {
 	return { name: text, isLink: false, target: text };
 }
 
+/**
+ * Read a field that may hold several names, like `pov`.
+ * Accepts a single value, a YAML list, or (in scene breaks) comma-separated
+ * text such as `[[Mira]], [[Dorian]]`. Empty or broken items are skipped.
+ */
+export function parseLinkList(value: unknown): LinkOrText[] {
+	let items: unknown[];
+	if (Array.isArray(value)) {
+		// An unquoted [[Mira]] arrives as [["Mira"]]: one link, not a list.
+		if (value.length === 1 && Array.isArray(value[0]) && !Array.isArray(value[0][0])) {
+			items = [value];
+		} else {
+			// Inner lists are unquoted links: wrap them again so they still count as links.
+			items = value.map((v) => (Array.isArray(v) ? [v] : v));
+		}
+	} else if (typeof value === "string") {
+		items = splitOutsideLinks(value, ",");
+	} else {
+		items = [value];
+	}
+	const out: LinkOrText[] = [];
+	for (const item of items) {
+		const v = parseLinkOrText(item);
+		if (v) out.push(v);
+	}
+	return out;
+}
+
+/** Split on a character, but not inside [[...]], so `[[Mira|the girl]]` stays whole. */
+export function splitOutsideLinks(text: string, sep: string): string[] {
+	const parts: string[] = [];
+	let current = "";
+	let depth = 0;
+	for (let i = 0; i < text.length; i++) {
+		const two = text.slice(i, i + 2);
+		if (two === "[[") {
+			depth++;
+			current += two;
+			i++;
+		} else if (two === "]]" && depth > 0) {
+			depth--;
+			current += two;
+			i++;
+		} else if (text[i] === sep && depth === 0) {
+			parts.push(current);
+			current = "";
+		} else {
+			current += text[i];
+		}
+	}
+	parts.push(current);
+	return parts;
+}
+
 /** "Characters/Mira.md" → "Mira" */
 export function basenameOf(path: string): string {
 	const last = path.split("/").pop() ?? path;
@@ -120,7 +174,7 @@ export interface ChapterFields {
 	title: string;
 	status: ChapterStatus;
 	plotline: LinkOrText | null;
-	pov: LinkOrText | null;
+	pov: LinkOrText[];
 	where: LinkOrText | null;
 }
 
@@ -139,7 +193,7 @@ export function parseChapterFields(
 		title: parseText(fm.title) ?? fromName.title,
 		status: parseStatus(fm.status),
 		plotline: parseLinkOrText(fm.plotline),
-		pov: parseLinkOrText(fm.pov),
+		pov: parseLinkList(fm.pov),
 		where: parseLinkOrText(fm.where),
 	};
 }
@@ -154,34 +208,6 @@ const SCENE_START = /^\s*%%\s*scene(?![\w-])/i;
 /** True if this line is a scene break (well-formed or not). */
 export function isSceneBreakLine(line: string): boolean {
 	return SCENE_START.test(line);
-}
-
-/**
- * Split on "|" but not inside [[...]], so `pov: [[Mira|the girl]]` stays whole.
- */
-function splitPairs(text: string): string[] {
-	const parts: string[] = [];
-	let current = "";
-	let depth = 0;
-	for (let i = 0; i < text.length; i++) {
-		const two = text.slice(i, i + 2);
-		if (two === "[[") {
-			depth++;
-			current += two;
-			i++;
-		} else if (two === "]]" && depth > 0) {
-			depth--;
-			current += two;
-			i++;
-		} else if (text[i] === "|" && depth === 0) {
-			parts.push(current);
-			current = "";
-		} else {
-			current += text[i];
-		}
-	}
-	parts.push(current);
-	return parts;
 }
 
 /**
@@ -202,7 +228,7 @@ export function parseSceneBreakLine(line: string): SceneOverrides | null {
 	const overrides: SceneOverrides = {};
 
 	// The first part is whatever sits between "scene" and the first "|"; it's ignored.
-	for (const part of splitPairs(inside).slice(1)) {
+	for (const part of splitOutsideLinks(inside, "|").slice(1)) {
 		const colon = part.indexOf(":");
 		if (colon === -1) continue;
 		const key = part.slice(0, colon).trim().toLowerCase();
@@ -211,7 +237,11 @@ export function parseSceneBreakLine(line: string): SceneOverrides | null {
 
 		if (key === "title") {
 			overrides.title = raw;
-		} else if (key === "plotline" || key === "pov" || key === "where") {
+
+		} else if (key === "pov") {
+			const list = parseLinkList(raw);
+			if (list.length) overrides.pov = list;
+		} else if (key === "plotline" || key === "where") {
 			const v = parseLinkOrText(raw);
 			if (v) overrides[key] = v;
 		}
@@ -265,6 +295,34 @@ export function findSceneBreaks(text: string): SceneBreak[] {
 	return breaks;
 }
 
+// ---------------------------------------------------------------------------
+// Scene summaries:  a "> [!summary]" callout at the start of a scene
+// ---------------------------------------------------------------------------
+
+const SUMMARY_START = /^\s*>\s*\[!summary\][+-]?\s?(.*)$/i;
+
+/**
+ * Read the summary callout that starts a scene, if there is one.
+ * `start` is the first line of the scene's text (after the break line or the
+ * frontmatter). Blank lines before the callout are skipped; anything else
+ * means the scene has no summary.
+ */
+export function findSummaryBlock(lines: string[], start: number): string | null {
+	let i = start;
+	while (i < lines.length && lines[i].trim() === "") i++;
+	const first = i < lines.length ? SUMMARY_START.exec(lines[i]) : null;
+	if (!first) return null;
+
+	const parts: string[] = [];
+	if (first[1].trim() !== "") parts.push(first[1].trim());
+	for (i++; i < lines.length && /^\s*>/.test(lines[i]); i++) {
+		parts.push(lines[i].replace(/^\s*>\s?/, "").trim());
+	}
+	// Keep paragraph breaks, squash everything else.
+	const text = parts.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+	return text === "" ? null : text;
+}
+
 /**
  * Build a chapter's scenes. The text before the first break is scene 0 and uses
  * the chapter's own fields. Each later scene starts from the chapter's fields
@@ -295,7 +353,7 @@ export function buildScenes(
 	const firstBreak = breaks.length > 0 ? breaks[0].line : lines.length;
 	const openingHasText = lines.slice(bodyStart, firstBreak).some((l) => l.trim() !== "");
 	if (openingHasText || breaks.length === 0) {
-		scenes.push({ ...base, index: 0, line: bodyStart, title: null });
+		scenes.push({ ...base, index: 0, line: bodyStart, title: null, summary: findSummaryBlock(lines, bodyStart) });
 	}
 
 	for (const b of breaks) {
@@ -304,6 +362,7 @@ export function buildScenes(
 			index: scenes.length,
 			line: b.line,
 			title: b.overrides.title ?? null,
+			summary: findSummaryBlock(lines, b.line + 1),
 			plotline: b.overrides.plotline ?? base.plotline,
 			pov: b.overrides.pov ?? base.pov,
 			where: b.overrides.where ?? base.where,

@@ -3,8 +3,10 @@ import {
 	buildScenes,
 	findBodyStartLine,
 	findSceneBreaks,
+	findSummaryBlock,
 	parseChapterFields,
 	parseChapterFileName,
+	parseLinkList,
 	parseLinkOrText,
 	parseSceneBreakLine,
 	splitLines,
@@ -51,12 +53,12 @@ describe("parseChapterFields", () => {
 		expect(f.title).toBe("The Market");
 		expect(f.status).toBe("draft");
 		expect(f.plotline?.name).toBe("The Rebellion");
-		expect(f.pov?.name).toBe("Mira");
+		expect(f.pov?.[0]?.name).toBe("Mira");
 		expect(f.where?.name).toBe("Ashford");
 	});
 	it("falls back to the file name and defaults", () => {
 		const f = parseChapterFields(null, "03 Into the Woods");
-		expect(f).toEqual({ number: 3, title: "Into the Woods", status: "idea", plotline: null, pov: null, where: null });
+		expect(f).toEqual({ number: 3, title: "Into the Woods", status: "idea", plotline: null, pov: [], where: null });
 	});
 	it("accepts a chapter number written as text, ignores junk", () => {
 		expect(parseChapterFields({ chapter: "12" }, "x").number).toBe(12);
@@ -78,18 +80,18 @@ describe("parseSceneBreakLine", () => {
 	it("reads all supported keys", () => {
 		const o = parseSceneBreakLine("%% scene | plotline: The Northern Front | pov: [[Dorian]] | where: Keep | title: Cold Watch %%");
 		expect(o?.plotline?.name).toBe("The Northern Front");
-		expect(o?.pov).toEqual({ name: "Dorian", isLink: true, target: "Dorian" });
+		expect(o?.pov).toEqual([{ name: "Dorian", isLink: true, target: "Dorian" }]);
 		expect(o?.where?.name).toBe("Keep");
 		expect(o?.title).toBe("Cold Watch");
 	});
 	it("tolerates spacing, case and unknown keys", () => {
 		const o = parseSceneBreakLine("   %%SCENE|POV:Mira|mood: grim|  title :  Dawn  %%  ");
-		expect(o).toEqual({ pov: { name: "Mira", isLink: false, target: "Mira" }, title: "Dawn" });
+		expect(o).toEqual({ pov: [{ name: "Mira", isLink: false, target: "Mira" }], title: "Dawn" });
 	});
 	it("keeps commas and link aliases inside values", () => {
 		const o = parseSceneBreakLine("%% scene | title: Rain, then fire | pov: [[Mira|the girl]] %%");
 		expect(o?.title).toBe("Rain, then fire");
-		expect(o?.pov?.name).toBe("Mira");
+		expect(o?.pov?.[0]?.name).toBe("Mira");
 	});
 	it("treats malformed lines as a break with no overrides", () => {
 		expect(parseSceneBreakLine("%% scene | pov: Mira")).toEqual({});
@@ -160,16 +162,16 @@ describe("buildScenes", () => {
 
 		expect(scenes[0]).toMatchObject({ index: 0, line: 6, title: null });
 		expect(scenes[0].plotline?.name).toBe("The Rebellion");
-		expect(scenes[0].pov?.name).toBe("Mira");
+		expect(scenes[0].pov?.[0]?.name).toBe("Mira");
 
 		expect(scenes[1]).toMatchObject({ index: 1, line: 9, title: null });
 		expect(scenes[1].plotline?.name).toBe("The Northern Front");
-		expect(scenes[1].pov?.name).toBe("Dorian");
+		expect(scenes[1].pov?.[0]?.name).toBe("Dorian");
 
 		// Scene 2 inherits from the chapter, not from scene 1.
 		expect(scenes[2]).toMatchObject({ index: 2, line: 15, title: "Back home" });
 		expect(scenes[2].plotline?.name).toBe("The Rebellion");
-		expect(scenes[2].pov?.name).toBe("Mira");
+		expect(scenes[2].pov?.[0]?.name).toBe("Mira");
 	});
 	it("drops an empty opening scene when the chapter starts with a break", () => {
 		const text = "---\nchapter: 1\n---\n\n%% scene | title: First %%\nText";
@@ -181,5 +183,45 @@ describe("buildScenes", () => {
 		const junk = ["%%", "%% scene |||| %%", "%% scene | : | :: %%", "```", "%% scene"].join("\n");
 		expect(() => buildScenes("c.md", FIELDS, junk)).not.toThrow();
 		expect(splitLines("a\r\nb\nc")).toEqual(["a", "b", "c"]);
+	});
+});
+
+describe("multiple POVs and summaries", () => {
+	it("reads pov as one value, a YAML list, or unquoted links", () => {
+		expect(parseLinkList("[[Mira]]").map((p) => p.name)).toEqual(["Mira"]);
+		expect(parseLinkList(["[[Mira]]", "Dorian"]).map((p) => p.name)).toEqual(["Mira", "Dorian"]);
+		// pov: [[Mira]]  (unquoted) → [["Mira"]]
+		expect(parseLinkList([["Mira"]])).toEqual([{ name: "Mira", isLink: true, target: "Mira" }]);
+		// pov:\n  - [[Mira]]\n  - [[Dorian]]  (unquoted list items)
+		expect(parseLinkList([[["Mira"]], [["Dorian"]]]).map((p) => p.isLink)).toEqual([true, true]);
+		expect(parseLinkList(null)).toEqual([]);
+		expect(parseLinkList(["", null])).toEqual([]);
+	});
+
+	it("reads several POVs in a scene break, keeping link aliases whole", () => {
+		const o = parseSceneBreakLine("%% scene | pov: [[Mira|the girl]], Dorian %%");
+		expect(o?.pov?.map((p) => p.name)).toEqual(["Mira", "Dorian"]);
+	});
+
+	it("reads each scene's summary from the callout at its start, never inherited", () => {
+		const text = [
+			"---", "chapter: 1", "---",
+			"> [!summary]", "> Mira arrives.", "",
+			"Opening.", "",
+			"%% scene | pov: [[Dorian]] %%", "",
+			"> [!SUMMARY] Dorian finds the letter,", "> and burns it.", "",
+			"Later.", "",
+			"%% scene %%", "",
+			"End.", "",
+			"> [!summary]", "> Not at the start, so not a summary.",
+		].join("\n");
+		const scenes = buildScenes("a.md", parseChapterFields({ chapter: 1 }, "01 A"), text);
+		expect(scenes.map((s) => s.summary)).toEqual(["Mira arrives.", "Dorian finds the letter,\nand burns it.", null]);
+	});
+
+	it("ignores empty summary blocks and other callouts", () => {
+		expect(findSummaryBlock(["> [!summary]", ">"], 0)).toBeNull();
+		expect(findSummaryBlock(["> [!note]", "> hi"], 0)).toBeNull();
+		expect(findSummaryBlock(["", "", "> [!summary]-", "> Folded."], 0)).toBe("Folded.");
 	});
 });

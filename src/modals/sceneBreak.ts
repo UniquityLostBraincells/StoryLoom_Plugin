@@ -1,7 +1,8 @@
 import { App, Editor, Modal, Setting, TextComponent } from "obsidian";
 import type { StoryIndex } from "../model/index";
-import { sceneBreakInsertion, sceneBreakLine } from "../model/format";
+import { sceneBreakInsertion, sceneBreakLine, summaryCallout } from "../model/format";
 import { toFieldValue } from "../ops/chapters";
+import { PovField, summaryField } from "./fields";
 import { ListSuggest } from "./suggest";
 
 /**
@@ -9,7 +10,8 @@ import { ListSuggest } from "./suggest";
  * then inserts `%% scene | ... %%` at the cursor. Only adds text.
  */
 export class SceneBreakModal extends Modal {
-	private values = { plotline: "", pov: "", where: "", title: "" };
+	private values = { title: "", plotline: "", where: "", summary: "" };
+	private pov!: PovField;
 
 	constructor(
 		app: App,
@@ -26,7 +28,7 @@ export class SceneBreakModal extends Modal {
 
 		contentEl.createEl("p", {
 			cls: "story-loom-muted",
-			text: "Everything is optional. Leave a field empty to keep the chapter's own value.",
+			text: "Everything is optional. Empty fields keep the chapter's own value.",
 		});
 
 		const snap = this.index.snapshot;
@@ -35,27 +37,25 @@ export class SceneBreakModal extends Modal {
 		const places = snap.entities.filter((e) => e.type === "place").map((e) => e.name);
 
 		let first!: TextComponent;
-		const field = (key: keyof typeof this.values, name: string, desc: string, items: string[]) => {
-			new Setting(contentEl)
-				.setName(name)
-				.setDesc(desc)
-				.addText((text) => {
-					first ??= text;
-					text.onChange((v) => (this.values[key] = v));
-					if (items.length) new ListSuggest(this.app, text.inputEl, () => items);
-				});
+		const field = (key: "title" | "plotline" | "where", name: string, items: string[]) => {
+			new Setting(contentEl).setName(name).addText((text) => {
+				first ??= text;
+				text.onChange((v) => (this.values[key] = v));
+				if (items.length) new ListSuggest(this.app, text.inputEl, () => items);
+			});
 		};
-		field("plotline", "Plotline", "If this scene follows a different plotline.", plotlines);
-		field("pov", "Point of view", "If someone else is telling this scene.", characters);
-		field("where", "Where", "Where the scene happens.", places);
-		field("title", "Scene title", "A short name for the board.", []);
+		field("title", "Scene title", []);
+		field("plotline", "Plotline", plotlines);
+		this.pov = new PovField(this.app, contentEl, characters);
+		field("where", "Where", places);
+		summaryField(contentEl, (v) => (this.values.summary = v));
 
 		new Setting(contentEl)
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
 			.addButton((b) => b.setButtonText("Insert").setCta().onClick(() => this.insert()));
 
 		this.scope.register([], "Enter", (evt) => {
-			if (evt.isComposing) return;
+			if (evt.isComposing || evt.target instanceof HTMLTextAreaElement) return;
 			evt.preventDefault();
 			this.insert();
 		});
@@ -67,12 +67,15 @@ export class SceneBreakModal extends Modal {
 		const v = this.values;
 		const plotlineTyped = v.plotline.trim();
 		const plotline = plotlineTyped ? this.index.findPlotline(plotlineTyped)?.name ?? plotlineTyped : "";
-		const line = sceneBreakLine({
+		const breakLine = sceneBreakLine({
 			plotline,
-			pov: toFieldValue(this.index, v.pov, "character"),
+			pov: this.pov.values.map((p) => toFieldValue(this.index, p, "character")),
 			where: toFieldValue(this.index, v.where, "place"),
 			title: v.title.trim(),
 		});
+		// The summary goes in its own block right under the break line.
+		const callout = summaryCallout(v.summary);
+		const line = callout ? `${breakLine}\n\n${callout}` : breakLine;
 
 		const editor = this.editor;
 		const cursor = editor.getCursor();

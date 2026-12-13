@@ -5,7 +5,7 @@
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import type { StoryIndex } from "../model/index";
 import type { EntityType } from "../model/types";
-import { chapterFileName, nextChapterNumber, padWidth, safeTitle } from "../model/format";
+import { chapterFileName, nextChapterNumber, padWidth, safeTitle, summaryCallout } from "../model/format";
 import type { StoryLoomSettings } from "../settings";
 
 /** Make sure a folder (and its parents) exists. */
@@ -32,9 +32,13 @@ export function toFieldValue(index: StoryIndex, typed: string, type: EntityType)
 }
 
 export interface NewChapterInput {
+	/** Chapter number chosen in the modal (usually the next one). */
+	number: number;
 	title: string;
 	plotline: string;
-	pov: string;
+	/** Zero, one or more POV names. */
+	pov: string[];
+	summary: string;
 }
 
 export async function createChapter(
@@ -46,9 +50,11 @@ export async function createChapter(
 	const title = input.title.trim();
 	if (safeTitle(title) === "") throw new Error("The title needs at least one letter or number.");
 
-	const numbers = index.snapshot.chapters.map((c) => c.number);
-	const num = nextChapterNumber(numbers);
-	const width = padWidth(settings.padding, num);
+	const num = input.number;
+	if (!Number.isInteger(num) || num < 1) throw new Error("The chapter number must be a whole number, 1 or more.");
+	// Pad to fit the biggest number in the story, so "100" doesn't sit next to "07".
+	const biggest = nextChapterNumber([...index.snapshot.chapters.map((c) => c.number), num]) - 1;
+	const width = padWidth(settings.padding, biggest);
 	const folder = normalizePath(settings.folders.chapters);
 	const path = normalizePath(`${folder}/${chapterFileName(num, title, width)}.md`);
 
@@ -57,17 +63,21 @@ export async function createChapter(
 	}
 
 	await ensureFolder(app, folder);
-	const file = await app.vault.create(path, "\n");
+	// The opening scene's summary is the first block of the body.
+	const callout = summaryCallout(input.summary);
+	const file = await app.vault.create(path, callout ? `${callout}\n\n` : "\n");
 
 	// Let Obsidian write the YAML so titles with ":" or quotes are escaped properly.
 	const plotline = input.plotline.trim();
 	const existingPlotline = plotline ? index.findPlotline(plotline) : null;
-	const pov = toFieldValue(index, input.pov, "character");
+	const pov = input.pov.map((p) => toFieldValue(index, p, "character")).filter((p) => p !== "");
 	await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
 		fm.chapter = num;
 		fm.title = title;
 		if (plotline) fm.plotline = existingPlotline ? existingPlotline.name : plotline;
-		if (pov) fm.pov = pov;
+		// One POV is written as text, several as a list.
+		if (pov.length === 1) fm.pov = pov[0];
+		else if (pov.length > 1) fm.pov = pov;
 		fm.status = "idea";
 	});
 	return file;

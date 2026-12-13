@@ -6,8 +6,9 @@ import {
 	safeTitle,
 	sceneBreakInsertion,
 	sceneBreakLine,
+	summaryCallout,
 } from "../src/model/format";
-import { parseSceneBreakLine } from "../src/model/parser";
+import { findSummaryBlock, parseSceneBreakLine } from "../src/model/parser";
 
 describe("padWidth", () => {
 	it("auto uses 2 digits, growing past 99", () => {
@@ -58,7 +59,7 @@ describe("sceneBreakLine", () => {
 		const line = sceneBreakLine({ plotline: "The Northern Front", pov: "[[Dorian]]", where: "Ashford", title: "Rain, then fire" });
 		const o = parseSceneBreakLine(line);
 		expect(o?.plotline?.name).toBe("The Northern Front");
-		expect(o?.pov?.name).toBe("Dorian");
+		expect(o?.pov?.[0]?.name).toBe("Dorian");
 		expect(o?.where?.name).toBe("Ashford");
 		expect(o?.title).toBe("Rain, then fire");
 	});
@@ -88,5 +89,20 @@ describe("sceneBreakInsertion", () => {
 		const after = " Dorian waited.";
 		const out = before + sceneBreakInsertion(L, { before, after, prevLine: null, nextLine: null }) + after;
 		expect(out.replace(L, "").replace(/\n/g, "")).toBe(before + after);
+	});
+});
+
+describe("sceneBreakLine with several POVs and a summary", () => {
+	it("joins POVs with commas and round-trips", () => {
+		const line = sceneBreakLine({ pov: ["[[Mira|the girl]]", "Dorian"] });
+		expect(line).toBe("%% scene | pov: [[Mira|the girl]], Dorian %%");
+		expect(parseSceneBreakLine(line)?.pov?.map((p) => p.name)).toEqual(["Mira", "Dorian"]);
+	});
+
+	it("writes a summary callout that the parser reads back", () => {
+		expect(summaryCallout("  ")).toBe("");
+		const block = summaryCallout("They meet.\r\n\nAt last.");
+		expect(block).toBe("> [!summary]\n> They meet.\n>\n> At last.");
+		expect(findSummaryBlock(block.split("\n"), 0)).toBe("They meet.\n\nAt last.");
 	});
 });

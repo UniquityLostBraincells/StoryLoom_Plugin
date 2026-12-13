@@ -2,6 +2,7 @@ import { Notice, Plugin } from "obsidian";
 import { StoryIndex } from "./model/index";
 import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
+import { sceneDividerEditorExtension, sceneDividerPostProcessor } from "./views/sceneDivider";
 import {
 	DEFAULT_SETTINGS,
 	StoryLoomSettingTab,
@@ -18,6 +19,10 @@ export default class StoryLoomPlugin extends Plugin {
 
 		this.index = new StoryIndex(this.app, () => this.settings);
 		this.registerIndexEvents();
+
+		// Show scene breaks as a styled divider while editing and in Reading view.
+		this.registerEditorExtension(sceneDividerEditorExtension(this.index));
+		this.registerMarkdownPostProcessor(sceneDividerPostProcessor(this.index));
 
 		this.addCommand({
 			id: "new-chapter",

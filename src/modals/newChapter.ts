@@ -3,15 +3,18 @@ import type { StoryIndex } from "../model/index";
 import { nextChapterNumber } from "../model/format";
 import { createChapter, createPlotlineNote } from "../ops/chapters";
 import type { StoryLoomSettings } from "../settings";
+import { PovField, summaryField } from "./fields";
 import { ListSuggest } from "./suggest";
 
-/** "Story Loom: New chapter": asks for title, plotline and POV, then creates the note. */
+/** "Story Loom: New chapter": asks for number, title, plotline, POV and summary, then creates the note. */
 export class NewChapterModal extends Modal {
+	private number = 1;
 	private title = "";
 	private plotline = "";
-	private pov = "";
+	private summary = "";
 	private createPlotline = true;
 	private busy = false;
+	private pov!: PovField;
 
 	constructor(
 		app: App,
@@ -26,47 +29,49 @@ export class NewChapterModal extends Modal {
 		this.modalEl.addClass("story-loom-modal");
 		this.titleEl.setText("New chapter");
 
-		const next = nextChapterNumber(this.index.snapshot.chapters.map((c) => c.number));
-		contentEl.createEl("p", {
-			cls: "story-loom-muted",
-			text: `This will be chapter ${next}.`,
+		// --- Chapter number (defaults to the next one, editable for writing ahead) ---
+		this.number = nextChapterNumber(this.index.snapshot.chapters.map((c) => c.number));
+		const numberNote = createDiv({ cls: "story-loom-warning" });
+		new Setting(contentEl).setName("Chapter number").addText((text) => {
+			text.inputEl.type = "number";
+			text.inputEl.min = "1";
+			text.inputEl.addClass("story-loom-number-input");
+			text.setValue(String(this.number)).onChange((v) => {
+				this.number = /^\s*\d+\s*$/.test(v) ? parseInt(v, 10) : NaN;
+				const taken = this.index.snapshot.chapters.find((c) => c.number === this.number);
+				numberNote.setText(taken ? `Chapter ${this.number} already exists ("${taken.title}").` : "");
+			});
 		});
+		contentEl.appendChild(numberNote);
 
 		// --- Title (required) ---
 		let titleInput!: TextComponent;
 		const titleError = createDiv({ cls: "story-loom-error" });
-		new Setting(contentEl)
-			.setName("Title")
-			.addText((text) => {
-				titleInput = text;
-				text.setPlaceholder("The Market").onChange((v) => {
-					this.title = v;
-					titleError.setText("");
-				});
+		new Setting(contentEl).setName("Title").addText((text) => {
+			titleInput = text;
+			text.setPlaceholder("The Market").onChange((v) => {
+				this.title = v;
+				titleError.setText("");
 			});
+		});
 		contentEl.appendChild(titleError);
 
 		// --- Plotline (optional, suggests existing, accepts new) ---
 		const plotlineNames = this.index.snapshot.plotlines.map((p) => p.name);
 		let newPlotlineSetting!: Setting;
 		let newPlotlineToggle!: ToggleComponent;
-		new Setting(contentEl)
-			.setName("Plotline")
-			.setDesc(plotlineNames.length ? "Pick one or type a new name." : "Type a name. You can leave this empty.")
-			.addText((text) => {
-				text.setPlaceholder(plotlineNames[0] ?? "The Rebellion").onChange((v) => {
-					this.plotline = v;
-					updateNewPlotline();
-				});
-				new ListSuggest(this.app, text.inputEl, () => plotlineNames);
+		new Setting(contentEl).setName("Plotline").addText((text) => {
+			text.setPlaceholder(plotlineNames[0] ?? "The Rebellion").onChange((v) => {
+				this.plotline = v;
+				updateNewPlotline();
 			});
+			new ListSuggest(this.app, text.inputEl, () => plotlineNames);
+		});
 
-		newPlotlineSetting = new Setting(contentEl)
-			.setClass("story-loom-indent")
-			.addToggle((t) => {
-				newPlotlineToggle = t;
-				t.setValue(this.createPlotline).onChange((v) => (this.createPlotline = v));
-			});
+		newPlotlineSetting = new Setting(contentEl).setClass("story-loom-indent").addToggle((t) => {
+			newPlotlineToggle = t;
+			t.setValue(this.createPlotline).onChange((v) => (this.createPlotline = v));
+		});
 		const updateNewPlotline = () => {
 			const typed = this.plotline.trim();
 			const isNew = typed !== "" && !this.index.findPlotline(typed);
@@ -76,15 +81,12 @@ export class NewChapterModal extends Modal {
 		};
 		updateNewPlotline();
 
-		// --- POV (optional, suggests characters) ---
+		// --- POV (switch, then one or more names) ---
 		const characters = this.index.snapshot.entities.filter((e) => e.type === "character").map((e) => e.name);
-		new Setting(contentEl)
-			.setName("Point of view")
-			.setDesc("Whose eyes we see this chapter through. Optional.")
-			.addText((text) => {
-				text.setPlaceholder(characters[0] ?? "Mira").onChange((v) => (this.pov = v));
-				new ListSuggest(this.app, text.inputEl, () => characters);
-			});
+		this.pov = new PovField(this.app, contentEl, characters);
+
+		// --- Summary of the opening scene (optional) ---
+		summaryField(contentEl, (v) => (this.summary = v));
 
 		// --- Buttons ---
 		new Setting(contentEl)
@@ -96,10 +98,10 @@ export class NewChapterModal extends Modal {
 					.onClick(() => void this.submit(titleError))
 			);
 
-		// Enter in any field creates the chapter. (When a suggestion list is open,
-		// it handles Enter itself first and picks the suggestion.)
+		// Enter creates the chapter, except in the summary box, where it's a normal key.
+		// (When a suggestion list is open, it handles Enter itself first.)
 		this.scope.register([], "Enter", (evt) => {
-			if (evt.isComposing) return;
+			if (evt.isComposing || evt.target instanceof HTMLTextAreaElement) return;
 			evt.preventDefault();
 			void this.submit(titleError);
 		});
@@ -109,6 +111,10 @@ export class NewChapterModal extends Modal {
 
 	private async submit(titleError: HTMLElement): Promise<void> {
 		if (this.busy) return;
+		if (!Number.isInteger(this.number) || this.number < 1) {
+			titleError.setText("The chapter number must be a whole number, 1 or more.");
+			return;
+		}
 		if (this.title.trim() === "") {
 			titleError.setText("Give the chapter a title. You can change it later.");
 			return;
@@ -116,9 +122,11 @@ export class NewChapterModal extends Modal {
 		this.busy = true;
 		try {
 			const file = await createChapter(this.app, this.settings, this.index, {
+				number: this.number,
 				title: this.title,
 				plotline: this.plotline,
-				pov: this.pov,
+				pov: this.pov.values,
+				summary: this.summary,
 			});
 
 			const typed = this.plotline.trim();

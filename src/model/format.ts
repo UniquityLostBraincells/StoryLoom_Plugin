@@ -42,7 +42,8 @@ export function nextChapterNumber(numbers: (number | null)[]): number {
 
 export interface SceneBreakInput {
 	plotline?: string;
-	pov?: string;
+	/** One or more POV names or [[links]]. */
+	pov?: string | string[];
 	where?: string;
 	title?: string;
 }
@@ -64,10 +65,22 @@ export function sceneBreakLine(input: SceneBreakInput): string {
 	for (const key of ["plotline", "pov", "where", "title"] as const) {
 		const raw = input[key];
 		if (!raw) continue;
-		const v = cleanSceneValue(raw);
+		// Several POVs are cleaned one by one, then joined with commas.
+		const list = (Array.isArray(raw) ? raw : [raw]).map(cleanSceneValue).filter((v) => v !== "");
+		const v = key === "pov" ? list.map((x) => (x.startsWith("[[") ? x : x.replace(/,/g, " "))).join(", ") : list.join(", ");
 		if (v !== "") parts.push(`${key}: ${v}`);
 	}
 	return parts.join(" | ") + " %%";
+}
+
+/**
+ * "Mira arrives." → "> [!summary]\n> Mira arrives."
+ * Line breaks are kept; empty text gives "".
+ */
+export function summaryCallout(text: string): string {
+	const lines = text.replace(/\r\n?/g, "\n").trim().split("\n").map((l) => l.trim());
+	if (lines.join("") === "") return "";
+	return ["> [!summary]", ...lines.map((l) => (l === "" ? ">" : `> ${l}`))].join("\n");
 }
 
 export interface CursorContext {

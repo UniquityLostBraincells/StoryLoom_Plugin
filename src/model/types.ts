@@ -30,7 +30,8 @@ export interface LinkOrText {
 /** The fields a scene break can set. Every one is optional. */
 export interface SceneOverrides {
 	plotline?: LinkOrText;
-	pov?: LinkOrText;
+	/** One or more point-of-view characters. Never an empty list. */
+	pov?: LinkOrText[];
 	where?: LinkOrText;
 	title?: string;
 }
@@ -51,11 +52,14 @@ export interface Scene {
 	line: number;
 	/** The scene's own title, if its break line set one. */
 	title: string | null;
+	/** Text of the `> [!summary]` block at the start of the scene, if there is one. Never inherited. */
+	summary: string | null;
 	/** Plotline after inheriting from the chapter. Null if neither sets one. */
 	plotline: LinkOrText | null;
 	/** Lower-cased key of the matching plotline note, or null if no note matches. */
 	plotlineKey: string | null;
-	pov: LinkOrText | null;
+	/** Point-of-view characters. Empty if none is set. */
+	pov: LinkOrText[];
 	where: LinkOrText | null;
 	/** Scenes share their chapter's status. */
 	status: ChapterStatus;
@@ -70,7 +74,8 @@ export interface Chapter {
 	title: string;
 	status: ChapterStatus;
 	plotline: LinkOrText | null;
-	pov: LinkOrText | null;
+	/** Point-of-view characters. Empty if none is set. */
+	pov: LinkOrText[];
 	where: LinkOrText | null;
 	/** Always at least one scene. */
 	scenes: Scene[];

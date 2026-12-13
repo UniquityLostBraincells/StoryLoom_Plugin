@@ -41,7 +41,7 @@ export class StoryIndex extends Events {
 	/** Ask for a rebuild. Many calls close together cause only one rebuild. */
 	readonly requestRebuild = debounce(() => void this.rebuild(), REBUILD_DELAY_MS, true);
 
-	constructor(private app: App, private getSettings: () => StoryLoomSettings) {
+	constructor(readonly app: App, private getSettings: () => StoryLoomSettings) {
 		super();
 	}
 
