@@ -186,10 +186,12 @@ export default class StoryLoomPlugin extends Plugin {
 			new Notice(`Couldn't move the chapter. ${e instanceof Error ? e.message : String(e)}`, 10000);
 		} finally {
 			// Give Obsidian a moment to catch up before watching for hand edits again.
-			window.setTimeout(() => {
+			// registerInterval clears it if the plugin is turned off first.
+			const t = window.setTimeout(() => {
 				this.reordering = false;
 				this.index.requestRebuild();
 			}, 1500);
+			this.registerInterval(t);
 		}
 	}
 
