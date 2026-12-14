@@ -224,6 +224,17 @@ export class BoardView extends ItemView {
 			svg.appendChild(path);
 		}
 
+		// A chapter switching plotline between two scenes: a curve leaving one card's
+		// top or bottom edge and entering the next card's facing edge.
+		for (const b of map.branches) {
+			const midY = (b.y1 + b.y2) / 2;
+			const path = document.createElementNS(SVG_NS, "path");
+			path.setAttribute("d", `M ${b.x1} ${b.y1} C ${b.x1} ${midY}, ${b.x2} ${midY}, ${b.x2} ${b.y2}`);
+			path.setAttribute("class", "story-loom-map-branch");
+			if (b.color) path.style.stroke = b.color;
+			svg.appendChild(path);
+		}
+
 		for (const line of map.lines) this.renderLine(svg, canvas, line, map.lines);
 
 		this.map = map;

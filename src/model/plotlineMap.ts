@@ -5,6 +5,9 @@
  * The main plotline runs through the middle; plotlines that branch off it sit
  * next to it, above and below, and their own branches further out.
  * Plotlines that continue from others (merges and splits) are joined by curves.
+ * Inside a chapter, scenes step left to right in reading order, whatever
+ * their plotline; where a chapter switches plotline between two scenes, a
+ * "branch" curve joins those two cards.
  *
  * Pure, no Obsidian imports, so it can be unit tested. All sizes are in pixels
  * on screen. The sizes come from MapMetrics, so the board can zoom by laying
@@ -97,6 +100,25 @@ export interface MapConnection {
 	color: string | null;
 }
 
+/**
+ * A chapter switching plotline between two scenes in a row: drawn as a curve
+ * that leaves the first card through its top or bottom edge (whichever faces
+ * the other plotline) and enters the next card through the facing edge.
+ * (x1, y1) and (x2, y2) are the middles of those edges.
+ */
+export interface MapBranch {
+	chapterPath: string;
+	/** Scene.index of the scene before and after the switch. */
+	fromScene: number;
+	toScene: number;
+	x1: number;
+	y1: number;
+	x2: number;
+	y2: number;
+	/** Colour of the plotline it switches to (null = no colour, e.g. No plotline). */
+	color: string | null;
+}
+
 export interface MapColumn {
 	chapter: Chapter;
 	x: number;
@@ -107,6 +129,8 @@ export interface PlotlineMap {
 	columns: MapColumn[];
 	lines: MapLine[];
 	connections: MapConnection[];
+	/** Plotline switches inside chapters. */
+	branches: MapBranch[];
 	/** Plotline notes no scene uses yet (not drawn). */
 	unused: Plotline[];
 	width: number;
@@ -225,13 +249,12 @@ export function buildPlotlineMap(snap: StorySnapshot, m: MapMetrics = DEFAULT_ME
 		}
 	}
 
-	// --- Columns: room for the most scenes any one line has in that chapter. ---
+	// --- Columns: one place per scene, so scenes read left to right in order. ---
 	const columns: MapColumn[] = [];
 	const slotOf = new Map<string, { cardW: number; slotW: number; inset: number }>();
 	let x = m.padX;
 	for (const chapter of snap.chapters) {
-		let most = 1;
-		for (const p of pending.values()) most = Math.max(most, p.byChapter.get(chapter.path)?.length ?? 0);
+		const most = Math.max(1, chapter.scenes.length);
 		const cardW = Math.max(m.cardW, m.cardWidthFor?.get(chapter.path) ?? 0);
 		const slotW = cardW + m.gapX;
 		const width = Math.max(most * slotW, m.columnMin?.get(chapter.path) ?? 0);
@@ -253,7 +276,9 @@ export function buildPlotlineMap(snap: StorySnapshot, m: MapMetrics = DEFAULT_ME
 			if (!scenes) continue;
 			const col = columnOf.get(chapter.path)!;
 			const slot = slotOf.get(chapter.path)!;
-			scenes.forEach((scene, i) => {
+			scenes.forEach((scene) => {
+				// The scene's place in its chapter, not in this line.
+				const i = Math.max(0, chapter.scenes.indexOf(scene));
 				cards.push({
 					scene,
 					chapter,
@@ -327,8 +352,31 @@ export function buildPlotlineMap(snap: StorySnapshot, m: MapMetrics = DEFAULT_ME
 		}
 	}
 
+	// --- Branches: a chapter switching plotline between two scenes in a row. ---
+	const placed = new Map<Scene, { card: MapCard; line: MapLine }>();
+	for (const line of lines) for (const card of line.cards) placed.set(card.scene, { card, line });
+	const branches: MapBranch[] = [];
+	for (const chapter of snap.chapters) {
+		for (let i = 1; i < chapter.scenes.length; i++) {
+			const a = placed.get(chapter.scenes[i - 1]);
+			const b = placed.get(chapter.scenes[i]);
+			if (!a || !b || a.line === b.line) continue;
+			const down = b.line.y > a.line.y;
+			branches.push({
+				chapterPath: chapter.path,
+				fromScene: a.card.scene.index,
+				toScene: b.card.scene.index,
+				x1: a.card.x + a.card.w / 2,
+				y1: down ? a.card.y + a.card.h : a.card.y,
+				x2: b.card.x + b.card.w / 2,
+				y2: down ? b.card.y : b.card.y + b.card.h,
+				color: b.line.color,
+			});
+		}
+	}
+
 	const used = new Set(lines.map((l) => l.key));
 	const unused = snap.plotlines.filter((p) => !used.has(p.key));
 	const tracks = lines.length;
-	return { columns, lines, connections, unused, width, height: offsetY + m.padY * 2 + Math.max(1, tracks) * trackH };
+	return { columns, lines, connections, branches, unused, width, height: offsetY + m.padY * 2 + Math.max(1, tracks) * trackH };
 }

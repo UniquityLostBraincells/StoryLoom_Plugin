@@ -973,3 +973,12 @@ body.story-loom-is-dragging * {
 	color: var(--color-purple, var(--text-accent));
 	font-style: italic;
 }
+
+/* A chapter switching plotline between two scenes in a row. */
+.story-loom-map-branch {
+	fill: none;
+	stroke: var(--text-muted);
+	stroke-width: 3;
+	stroke-linecap: round;
+	opacity: 0.85;
+}

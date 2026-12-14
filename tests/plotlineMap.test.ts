@@ -3,8 +3,8 @@ import { buildPlotlineMap, CARD_W, NONE_KEY, TRACK_H } from "../src/model/plotli
 import { buildScenes, parseChapterFields } from "../src/model/parser";
 import type { Chapter, Plotline, StorySnapshot } from "../src/model/types";
 
-const plotline = (name: string, from: string[] = []): Plotline => ({
-	path: `Plotlines/${name}.md`, name, key: name.toLowerCase(), aliases: [], color: null, from,
+const plotline = (name: string, from: string[] = [], shownColor = ""): Plotline => ({
+	path: `Plotlines/${name}.md`, name, key: name.toLowerCase(), aliases: [], color: null, shownColor, from,
 });
 
 function chapter(n: number, plot: string | null, body = "Text.", known: string[]): Chapter {
@@ -117,5 +117,43 @@ describe("centreOffset", () => {
 	it("doesn't move a main line that's already below the middle, or a tall map", () => {
 		expect(centreOffset(800, 900, 1000)).toBe(0);
 		expect(centreOffset(300, 1200, 1000)).toBe(0);
+	});
+});
+
+describe("plotline switches inside a chapter", () => {
+	const known = ["a", "b"];
+	// Scene 1 on A (the chapter's plotline), scene 2 on B, scene 3 back on A.
+	const body = "One.\n\n%% scene | plotline: B %%\n\nTwo.\n\n%% scene | plotline: A %%\n\nThree.";
+
+	it("places scenes left to right in reading order, whatever their plotline", () => {
+		const map = buildPlotlineMap(story([chapter(1, "A", body, known)], [plotline("A"), plotline("B")]));
+		const cards = map.lines.flatMap((l) => l.cards).sort((x, y) => x.scene.index - y.scene.index);
+		expect(cards.map((c) => c.scene.index)).toEqual([0, 1, 2]);
+		expect(cards[0].x).toBeLessThan(cards[1].x);
+		expect(cards[1].x).toBeLessThan(cards[2].x);
+		expect(map.columns[0].width).toBe(3 * (CARD_W + 120));
+	});
+
+	it("draws a branch at every switch, between the facing top and bottom edges of the cards", () => {
+		const map = buildPlotlineMap(story([chapter(1, "A", body, known)], [plotline("A", [], "#f00"), plotline("B", [], "#00f")]));
+		expect(map.branches.map((b) => [b.fromScene, b.toScene])).toEqual([[0, 1], [1, 2]]);
+		const a = map.lines.find((l) => l.key === "a")!;
+		const b = map.lines.find((l) => l.key === "b")!;
+		const [toB, backToA] = map.branches;
+		const [a0, a1] = a.cards;
+		const [b0] = b.cards;
+		// Leaves the middle of one card's edge, arrives at the middle of the next card's edge.
+		expect(toB.x1).toBe(a0.x + a0.w / 2);
+		expect(toB.x2).toBe(b0.x + b0.w / 2);
+		expect(toB.color).toBe("#00f");
+		// Whichever way B lies, each end is on the edge facing the other card.
+		const bBelow = b.y > a.y;
+		expect([toB.y1, toB.y2]).toEqual(bBelow ? [a0.y + a0.h, b0.y] : [a0.y, b0.y + b0.h]);
+		expect([backToA.y1, backToA.y2]).toEqual(bBelow ? [b0.y, a1.y + a1.h] : [b0.y + b0.h, a1.y]);
+	});
+
+	it("doesn't draw branches between chapters, or when a chapter keeps its plotline", () => {
+		const chapters = [chapter(1, "A", "One.\n\n%% scene | title: x %%\n\nTwo.", known), chapter(2, "B", undefined, known)];
+		expect(buildPlotlineMap(story(chapters, [plotline("A"), plotline("B")])).branches).toEqual([]);
 	});
 });
