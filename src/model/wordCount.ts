@@ -7,7 +7,8 @@
  *
  * Within that text:
  * - a link counts as the words it shows: [[Mira|her]] is "her",
- *   [[The Old Mill]] is "The Old Mill"; embeds (![[map.png]]) count nothing;
+ *   [[The Old Mill]] is "The Old Mill", [[Folder/Mira#Early]] is "Mira"
+ *   (the same text compile writes); embeds (![[map.png]]) count nothing;
  * - a Markdown link [text](url) counts its text only;
  * - #setup/… and #payoff/… tags, HTML tags and bare URLs count nothing;
  * - a word is a run of letters or digits, and may contain an apostrophe or a
@@ -16,6 +17,8 @@
  *
  * Pure functions, no Obsidian imports, so they can be unit tested.
  */
+
+import { linkText } from "./compile";
 
 const EMBED = /!\[\[[^\]]*\]\]/g;
 const WIKILINK = /\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g;
@@ -26,18 +29,11 @@ const URL = /\bhttps?:\/\/\S+/g;
 const STORY_TAG = /(^|\s)#(?:setup|payoff)\/[^\s#]*/gi;
 const WORD = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
 
-/** What a link shows when it has no |alias: its target, with heading/block marks read as spaces. */
-function shownLinkText(target: string): string {
-	return target.replace(/[#^]/g, " ");
-}
-
 /** Count the words in a piece of prose. */
 export function countWords(text: string): number {
 	const cleaned = text
 		.replace(EMBED, " ")
-		.replace(WIKILINK, (_m, target: string, alias: string | undefined) =>
-			` ${alias !== undefined ? alias : shownLinkText(target)} `
-		)
+		.replace(WIKILINK, (_m, target: string, alias?: string) => ` ${linkText(target, alias)} `)
 		.replace(MD_IMAGE, " ")
 		.replace(MD_LINK, " $1 ")
 		.replace(HTML_TAG, " ")

@@ -23,7 +23,7 @@ describe("countWords", () => {
 	it("counts links as the words they show", () => {
 		expect(countWords("[[Mira|her]] smiled")).toBe(2);
 		expect(countWords("at [[The Old Mill]]")).toBe(4);
-		expect(countWords("see [[Mira#Early life]]")).toBe(4);
+		expect(countWords("see [[Characters/Mira#Early life]]")).toBe(2);
 		expect(countWords("a [web page](https://example.com/a-b-c) here")).toBe(4);
 	});
 	it("ignores embeds, images, HTML tags, URLs and setup/payoff tags", () => {

@@ -3,6 +3,7 @@ import { StoryIndex } from "./model/index";
 import type { Chapter } from "./model/types";
 import { NewChapterModal } from "./modals/newChapter";
 import { SceneBreakModal } from "./modals/sceneBreak";
+import { CompileModal } from "./modals/compile";
 import { hasNoStoryFolders, runSetup } from "./ops/setup";
 import { applyReorder } from "./ops/renumber";
 import { folderOf } from "./ops/renumberPlan";
@@ -78,6 +79,12 @@ export default class StoryLoomPlugin extends Plugin {
 			id: "open-relationship-graph",
 			name: "Open relationship graph",
 			callback: () => void this.openView(GRAPH_VIEW_TYPE),
+		});
+
+		this.addCommand({
+			id: "compile-manuscript",
+			name: "Compile manuscript",
+			callback: () => new CompileModal(this.app, this).open(),
 		});
 
 		console.log("Story Loom loaded");

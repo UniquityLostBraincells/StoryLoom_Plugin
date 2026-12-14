@@ -30,6 +30,8 @@ export interface StoryLoomSettings {
 	suggestAfterScenes: number;
 	/** Suggestions the writer said "Don't ask" to (see suggestionId). */
 	dismissedSuggestions: string[];
+	/** Title of the compiled manuscript. Empty = the vault's name. */
+	storyTitle: string;
 }
 
 export const DEFAULT_SETTINGS: StoryLoomSettings = {
@@ -48,6 +50,7 @@ export const DEFAULT_SETTINGS: StoryLoomSettings = {
 	graphPositions: {},
 	suggestAfterScenes: 3,
 	dismissedSuggestions: [],
+	storyTitle: "",
 };
 
 /** Labels and help text shown in the settings tab, in display order. */
@@ -58,7 +61,7 @@ const FOLDER_LABELS: { key: FolderKey; name: string; desc: string }[] = [
 	{ key: "places", name: "Places", desc: "Cities, rooms, planets: anywhere scenes happen." },
 	{ key: "factions", name: "Factions", desc: "Groups, families, guilds, armies." },
 	{ key: "lore", name: "Lore", desc: "Magic systems, history, objects, anything else." },
-	{ key: "manuscript", name: "Manuscript", desc: "Where the compiled book will go (used in a later version)." },
+	{ key: "manuscript", name: "Manuscript", desc: "Where Compile manuscript saves the book." },
 ];
 
 /** Turn whatever the user typed into a clean vault-relative folder path. */
@@ -128,6 +131,22 @@ export class StoryLoomSettingTab extends PluginSettingTab {
 					.onChange(async (value) => {
 						this.plugin.settings.padding =
 							value === "auto" ? "auto" : (Number(value) as 2 | 3 | 4);
+						await this.plugin.saveSettings();
+					})
+			);
+
+		// --- Manuscript ----------------------------------------------------
+		new Setting(containerEl).setName("Manuscript").setHeading();
+
+		new Setting(containerEl)
+			.setName("Story title")
+			.setDesc("Used to name the compiled manuscript. Leave empty to use this vault's name.")
+			.addText((text) =>
+				text
+					.setPlaceholder(this.app.vault.getName())
+					.setValue(this.plugin.settings.storyTitle)
+					.onChange(async (value) => {
+						this.plugin.settings.storyTitle = value.trim();
 						await this.plugin.saveSettings();
 					})
 			);
