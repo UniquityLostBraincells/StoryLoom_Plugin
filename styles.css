@@ -938,3 +938,24 @@ body.story-loom-is-dragging * {
 .story-loom-board-scroll .story-loom-map-label {
 	cursor: pointer;
 }
+
+/* The main plotline: drawn in the middle of the board, thicker, name in bold. */
+.story-loom-map-line.is-main {
+	stroke-width: 8;
+}
+
+.story-loom-map-label.is-main .story-loom-map-name {
+	font-weight: var(--font-bold);
+}
+
+.story-loom-main-picker {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.story-loom-main-picker .dropdown {
+	max-width: 180px;
+}

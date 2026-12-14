@@ -1,8 +1,9 @@
 /**
  * Lays out the plotline map: every plotline is a horizontal line that starts at
  * its first scene and ends at its last, with the scene cards sitting on it.
- * Chapters run left to right. Every plotline has its own row ("track"),
- * ordered by where it starts.
+ * Chapters run left to right. Every plotline has its own row ("track").
+ * The main plotline runs through the middle; plotlines that branch off it sit
+ * next to it, above and below, and their own branches further out.
  * Plotlines that continue from others (merges and splits) are joined by curves.
  *
  * Pure, no Obsidian imports, so it can be unit tested. All sizes are in pixels
@@ -82,6 +83,8 @@ export interface MapLine {
 	cards: MapCard[];
 	/** Keys of the lines this one continues from. */
 	parents: string[];
+	/** The main plotline: drawn in the middle, thicker. */
+	isMain: boolean;
 }
 
 export interface MapConnection {
@@ -126,7 +129,86 @@ function lineKeyOf(scene: Scene): { key: string; kind: LineKind; name: string } 
 	return { key: NONE_KEY, kind: "none", name: "No plotline" };
 }
 
-export function buildPlotlineMap(snap: StorySnapshot, m: MapMetrics = DEFAULT_METRICS): PlotlineMap {
+/** Layout choices that aren't sizes. */
+export interface MapOptions {
+	/** Path of the plotline note chosen as the main plotline. If it isn't drawn, the one with the most scenes is used. */
+	mainPath?: string | null;
+	/** Extra space above the first row, e.g. to bring the main line to the middle of the screen. */
+	offsetY?: number;
+}
+
+/**
+ * How far to move the map down so its main line sits in the middle of a view
+ * `viewH` tall, without pushing the bottom row out of view. 0 if the map is
+ * as tall as the view or taller (then scrolling brings the main line to the middle).
+ */
+export function centreOffset(mainY: number, mapH: number, viewH: number): number {
+	if (mapH >= viewH) return 0;
+	return Math.min(viewH - mapH, Math.max(0, viewH / 2 - mainY));
+}
+
+const byStart = (a: MapLine, b: MapLine) => a.startX - b.startX || a.name.localeCompare(b.name);
+
+/**
+ * The main line: the chosen plotline if it has scenes, else the plotline (or
+ * unknown plotline) with the most scenes, earliest first on a tie.
+ */
+export function pickMain(lines: MapLine[], mainPath: string | null): MapLine | null {
+	const candidates = lines.filter((l) => l.kind !== "none");
+	const chosen = mainPath ? candidates.find((l) => l.plotline?.path === mainPath) : undefined;
+	if (chosen) return chosen;
+	return [...candidates].sort((a, b) => b.cards.length - a.cards.length || byStart(a, b))[0] ?? null;
+}
+
+/**
+ * Rows from top to bottom. The main line is in the middle. Each plotline joined
+ * to it (it branches off the main one, or the main one grows out of it) starts
+ * a group: that plotline, then the ones joined to it, further out. Groups go
+ * above or below, whichever side has fewer rows (above first), earliest first.
+ * Plotlines not joined to the main one come after, in groups the same way.
+ */
+function trackOrder(lines: MapLine[], drawn: Map<string, MapLine>, mainPath: string | null): MapLine[] {
+	const none = lines.filter((l) => l.kind === "none");
+	const main = pickMain(lines, mainPath);
+	if (!main) return none;
+	main.isMain = true;
+
+	const joined = new Map<string, MapLine[]>();
+	for (const l of lines) joined.set(l.key, []);
+	for (const l of lines) {
+		for (const p of l.parents) {
+			const parent = drawn.get(p);
+			if (!parent) continue;
+			joined.get(l.key)!.push(parent);
+			joined.get(p)!.push(l);
+		}
+	}
+
+	const placed = new Set<string>([main.key]);
+	const walk = (line: MapLine): MapLine[] => {
+		placed.add(line.key);
+		const out = [line];
+		for (const next of [...joined.get(line.key)!].sort(byStart)) {
+			if (!placed.has(next.key)) out.push(...walk(next));
+		}
+		return out;
+	};
+
+	const groups: MapLine[][] = [];
+	for (const next of [...joined.get(main.key)!].sort(byStart)) {
+		if (!placed.has(next.key)) groups.push(walk(next));
+	}
+	for (const l of [...lines].sort(byStart)) {
+		if (l.kind !== "none" && !placed.has(l.key)) groups.push(walk(l));
+	}
+
+	const above: MapLine[] = [];
+	const below: MapLine[] = [];
+	for (const g of groups) (above.length <= below.length ? above : below).push(...g);
+	return [...above.reverse(), main, ...below, ...none];
+}
+
+export function buildPlotlineMap(snap: StorySnapshot, m: MapMetrics = DEFAULT_METRICS, opts: MapOptions = {}): PlotlineMap {
 	const plotlineByKey = new Map(snap.plotlines.map((p) => [p.key, p]));
 
 	// --- Group scenes by line and chapter, in reading order. ---
@@ -196,6 +278,7 @@ export function buildPlotlineMap(snap: StorySnapshot, m: MapMetrics = DEFAULT_ME
 			endX: cards[cards.length - 1].x + cards[cards.length - 1].w,
 			cards,
 			parents: [],
+			isMain: false,
 		});
 	}
 
@@ -214,15 +297,14 @@ export function buildPlotlineMap(snap: StorySnapshot, m: MapMetrics = DEFAULT_ME
 		line.parents = [...new Set(parents)];
 	}
 
-	// --- Tracks: one row per line, earliest-starting at the top. "No plotline" goes last. ---
-	const order = [...lines].sort(
-		(a, b) => Number(a.kind === "none") - Number(b.kind === "none") || a.startX - b.startX || a.name.localeCompare(b.name)
-	);
+	// --- Tracks: main plotline in the middle, branches around it. "No plotline" goes last. ---
+	const order = trackOrder(lines, drawn, opts.mainPath ?? null);
 	order.forEach((line, i) => (line.track = i));
 
 	const trackH = m.labelH + m.cardH + m.trackGap;
+	const offsetY = Math.max(0, opts.offsetY ?? 0);
 	for (const line of lines) {
-		line.top = m.padY + line.track * trackH;
+		line.top = offsetY + m.padY + line.track * trackH;
 		const cardTop = line.top + m.labelH;
 		line.y = cardTop + m.cardH / 2;
 		for (const c of line.cards) c.y = cardTop;
@@ -248,5 +330,5 @@ export function buildPlotlineMap(snap: StorySnapshot, m: MapMetrics = DEFAULT_ME
 	const used = new Set(lines.map((l) => l.key));
 	const unused = snap.plotlines.filter((p) => !used.has(p.key));
 	const tracks = lines.length;
-	return { columns, lines, connections, unused, width, height: m.padY * 2 + Math.max(1, tracks) * trackH };
+	return { columns, lines, connections, unused, width, height: offsetY + m.padY * 2 + Math.max(1, tracks) * trackH };
 }

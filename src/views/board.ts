@@ -13,7 +13,7 @@ import { ItemView, Keymap, MarkdownView, Menu, Notice, TFile, WorkspaceLeaf, deb
 import type StoryLoomPlugin from "../main";
 import { NewChapterModal } from "../modals/newChapter";
 import { MergePlotlinesModal, SplitPlotlineModal } from "../modals/plotlineLinks";
-import { CARD_H, CARD_W, type MapCard, type MapLine, type MapMetrics, type PlotlineMap, buildPlotlineMap, cardTitle } from "../model/plotlineMap";
+import { CARD_H, CARD_W, centreOffset, type MapCard, type MapLine, type MapMetrics, type PlotlineMap, buildPlotlineMap, cardTitle } from "../model/plotlineMap";
 import type { Chapter } from "../model/types";
 import { formatWordCount } from "../model/wordCount";
 import { COMPACT, clampZoom, fitZoomBy, isCompact, metricsForZoom, stepZoom, zoomLabel } from "../model/zoom";
@@ -93,6 +93,7 @@ export class BoardView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		this.redrawAfterResize.cancel();
 		if (this.zoomFrame !== null) cancelAnimationFrame(this.zoomFrame);
 		this.saveZoom.run();
 		this.contentEl.empty();
@@ -120,7 +121,10 @@ export class BoardView extends ItemView {
 				`${snap.chapters.length} ${snap.chapters.length === 1 ? "chapter" : "chapters"} · ${scenes} ${scenes === 1 ? "scene" : "scenes"} · ${snap.plotlines.length} ${snap.plotlines.length === 1 ? "plotline" : "plotlines"}`
 			);
 		}
-		if (snap.chapters.length) this.renderZoomControls(bar);
+		if (snap.chapters.length) {
+			this.renderMainPicker(bar);
+			this.renderZoomControls(bar);
+		}
 		this.toolbarButton(bar, "git-merge", "Merge", "Make one plotline continue from others", () =>
 			new MergePlotlinesModal(this.app, this.plugin).open()
 		);
@@ -143,7 +147,7 @@ export class BoardView extends ItemView {
 			return;
 		}
 
-		const map = buildPlotlineMap(snap, this.metricsFor(this.zoom));
+		let map = buildPlotlineMap(snap, this.metricsFor(this.zoom), this.mapOptions());
 		const compact = isCompact(this.zoom);
 
 		if (map.unused.length) {
@@ -160,6 +164,18 @@ export class BoardView extends ItemView {
 		// --- Scrolling canvas: sticky chapter header, then the map ---
 		this.scroller = el.createDiv({ cls: "story-loom-board-scroll" });
 		this.makePannable(this.scroller);
+
+		// Bring the main line to the middle of the screen when the board is shorter than it.
+		const viewH = Math.max(0, this.scroller.clientHeight - HEADER_H);
+		const mainLine = () => map.lines.find((l) => l.isMain) ?? null;
+		const main0 = mainLine();
+		if (main0 && viewH > 0) {
+			const offsetY = centreOffset(main0.y, map.height, viewH);
+			if (offsetY > 0) map = buildPlotlineMap(snap, this.metricsFor(this.zoom), { ...this.mapOptions(), offsetY });
+		}
+		// The canvas fills the screen, so the shaded chapter columns reach the bottom.
+		const canvasH = Math.max(map.height, viewH);
+
 		const header = this.scroller.createDiv({ cls: "story-loom-map-header" });
 		header.toggleClass("is-compact", compact);
 		header.style.width = `${map.width}px`;
@@ -168,12 +184,12 @@ export class BoardView extends ItemView {
 		const canvas = this.scroller.createDiv({ cls: "story-loom-map" });
 		canvas.toggleClass("is-compact", compact);
 		canvas.style.width = `${map.width}px`;
-		canvas.style.height = `${map.height}px`;
+		canvas.style.height = `${canvasH}px`;
 
 		const svg = document.createElementNS(SVG_NS, "svg");
 		svg.setAttribute("class", "story-loom-map-svg");
 		svg.setAttribute("width", String(map.width));
-		svg.setAttribute("height", String(map.height));
+		svg.setAttribute("height", String(canvasH));
 		canvas.appendChild(svg);
 
 		// Shade every other chapter, so a chapter's cards read as a group.
@@ -183,7 +199,7 @@ export class BoardView extends ItemView {
 			r.setAttribute("x", String(col.x));
 			r.setAttribute("y", "0");
 			r.setAttribute("width", String(col.width));
-			r.setAttribute("height", String(map.height));
+			r.setAttribute("height", String(canvasH));
 			r.setAttribute("class", "story-loom-map-band");
 			svg.appendChild(r);
 		});
@@ -206,6 +222,54 @@ export class BoardView extends ItemView {
 		this.map = map;
 		this.scroller.scrollLeft = scrollLeft;
 		this.scroller.scrollTop = scrollTop;
+		// On opening, or after choosing a main plotline: scroll a tall board to its main line.
+		const main = mainLine();
+		if (this.centreNext && main && map.height > viewH) {
+			this.scroller.scrollTop = Math.max(0, main.y - viewH / 2);
+		}
+		this.centreNext = false;
+	}
+
+	/** Scroll to the main line on the next draw. */
+	private centreNext = true;
+
+	/** The pane changed size: lay out again, so the main line stays in the middle. */
+	private readonly redrawAfterResize = debounce(() => this.render(), 150, true);
+
+	onResize(): void {
+		this.redrawAfterResize();
+	}
+
+	// -----------------------------------------------------------------------
+	// Main plotline
+	// -----------------------------------------------------------------------
+
+	private mapOptions() {
+		return { mainPath: this.plugin.settings.mainPlotline || null };
+	}
+
+	/** "Main plotline" dropdown: the line drawn in the middle, with branches around it. */
+	private renderMainPicker(bar: HTMLElement): void {
+		const plotlines = this.plugin.index.snapshot.plotlines;
+		if (plotlines.length === 0) return;
+		const wrap = bar.createDiv({ cls: "story-loom-main-picker" });
+		wrap.createSpan({ cls: "story-loom-main-picker-label", text: "Main plotline" });
+		const select = wrap.createEl("select", {
+			cls: "dropdown",
+			attr: { "aria-label": "The plotline drawn in the middle of the board, with the others branching around it" },
+		});
+		select.createEl("option", { value: "", text: "Automatic (most scenes)" });
+		for (const p of plotlines) select.createEl("option", { value: p.path, text: p.name });
+		const current = this.plugin.settings.mainPlotline;
+		select.value = plotlines.some((p) => p.path === current) ? current : "";
+		select.addEventListener("change", () => void this.setMainPlotline(select.value));
+	}
+
+	private async setMainPlotline(path: string): Promise<void> {
+		this.plugin.settings.mainPlotline = path;
+		await this.plugin.saveData(this.plugin.settings);
+		this.centreNext = true;
+		this.render();
 	}
 
 	// -----------------------------------------------------------------------
@@ -335,7 +399,7 @@ export class BoardView extends ItemView {
 		if (!sc) return;
 		const snap = this.plugin.index.snapshot;
 		const z = fitZoomBy(
-			(z) => buildPlotlineMap(snap, this.metricsFor(z)),
+			(z) => buildPlotlineMap(snap, this.metricsFor(z), this.mapOptions()),
 			sc.clientWidth,
 			sc.clientHeight - HEADER_H
 		);
@@ -537,12 +601,13 @@ export class BoardView extends ItemView {
 		const path = document.createElementNS(SVG_NS, "path");
 		const overhang = this.overhang();
 		path.setAttribute("d", `M ${line.startX - overhang} ${line.y} H ${line.endX + overhang}`);
-		path.setAttribute("class", `story-loom-map-line is-${line.kind}`);
+		path.setAttribute("class", `story-loom-map-line is-${line.kind}${line.isMain ? " is-main" : ""}`);
 		if (color) path.style.stroke = color;
 		svg.appendChild(path);
 
 		// Name above the start of the line.
 		const label = canvas.createDiv({ cls: `story-loom-map-label is-${line.kind}` });
+		label.toggleClass("is-main", line.isMain);
 		label.style.left = `${line.startX}px`;
 		const z = this.zoom;
 		if (isCompact(z) || z === 1) {
@@ -562,7 +627,7 @@ export class BoardView extends ItemView {
 			this.makeClickable(label, (evt) => this.openPath(plotline.path, evt));
 			const children = all.filter((l) => l.parents.includes(line.key)).map((l) => l.name);
 			const parents = line.parents.map((k) => all.find((l) => l.key === k)?.name ?? k);
-			label.addEventListener("contextmenu", (evt) => this.plotlineMenu(evt, plotline.name, parents, children));
+			label.addEventListener("contextmenu", (evt) => this.plotlineMenu(evt, plotline.name, parents, children, line.isMain ? null : plotline.path));
 		} else if (line.kind === "unknown") {
 			const btn = label.createEl("button", { text: "Create plotline" });
 			btn.setAttr("aria-label", `"${line.name}" is used in a chapter but has no plotline note`);
@@ -615,9 +680,16 @@ export class BoardView extends ItemView {
 	// Actions
 	// -----------------------------------------------------------------------
 
-	private plotlineMenu(evt: MouseEvent, name: string, parents: string[], children: string[]): void {
+	/** `makeMainPath`: offer "Make this the main plotline" for this note (null = it already is, or can't be). */
+	private plotlineMenu(evt: MouseEvent, name: string, parents: string[], children: string[], makeMainPath: string | null = null): void {
 		evt.preventDefault();
 		const menu = new Menu();
+		if (makeMainPath) {
+			menu.addItem((i) =>
+				i.setTitle("Make this the main plotline").setIcon("align-center-horizontal").onClick(() => void this.setMainPlotline(makeMainPath))
+			);
+			menu.addSeparator();
+		}
 		menu.addItem((i) =>
 			i.setTitle("Merge with other plotlines…").setIcon("git-merge").onClick(() =>
 				new MergePlotlinesModal(this.app, this.plugin, name).open()

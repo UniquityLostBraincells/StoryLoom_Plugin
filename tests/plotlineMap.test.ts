@@ -21,8 +21,11 @@ function story(chapters: Chapter[], plotlines: Plotline[]): StorySnapshot {
 	return { chapters, plotlines, entities: [], duplicateNumbers: [], words: 0, pairs: [], family: [], relationships: [], factions: [] };
 }
 
+const rows = (map: ReturnType<typeof buildPlotlineMap>) => [...map.lines].sort((x, y) => x.track - y.track).map((l) => l.name);
+
 describe("buildPlotlineMap", () => {
 	const known = ["a", "b", "c", "war"];
+	const known2 = ["main", "b1", "b2", "b1a", "lone"];
 
 	it("draws each plotline from its first scene to its last", () => {
 		const map = buildPlotlineMap(story([chapter(1, "A", undefined, known), chapter(2, "B", undefined, known), chapter(3, "A", undefined, known)], [plotline("A"), plotline("B")]));
@@ -34,12 +37,36 @@ describe("buildPlotlineMap", () => {
 		expect(map.lines.find((l) => l.key === "b")!.track).not.toBe(a.track);
 	});
 
-	it("gives every plotline its own row, earliest first, No plotline last", () => {
+	it("gives every plotline its own row around the main one, No plotline last", () => {
 		const chapters = [chapter(1, null, undefined, known), chapter(2, "C", undefined, known), chapter(3, "A", undefined, known)];
 		const map = buildPlotlineMap(story(chapters, [plotline("A"), plotline("C")]));
-		const byTrack = [...map.lines].sort((x, y) => x.track - y.track).map((l) => l.name);
-		expect(byTrack).toEqual(["C", "A", "No plotline"]);
+		// Tie on scenes: the earliest (C) is the main line; A goes above it.
+		expect(rows(map)).toEqual(["A", "C", "No plotline"]);
+		expect(map.lines.find((l) => l.isMain)!.name).toBe("C");
 		expect(map.height).toBeGreaterThanOrEqual(3 * TRACK_H);
+	});
+
+	it("puts the main plotline in the middle, with branches next to what they branch from", () => {
+		// Main has the most scenes. B1 and B2 branch off Main; B1a branches off B1. Lone is unlinked.
+		const chapters = [
+			chapter(1, "Main", undefined, known2), chapter(2, "Main", undefined, known2), chapter(3, "B1", undefined, known2),
+			chapter(4, "B2", undefined, known2), chapter(5, "B1a", undefined, known2), chapter(6, "Lone", undefined, known2),
+		];
+		const plotlines = [plotline("Main"), plotline("B1", ["Main"]), plotline("B2", ["Main"]), plotline("B1a", ["B1"]), plotline("Lone")];
+		const map = buildPlotlineMap(story(chapters, plotlines));
+		// Groups: [B1, B1a] above (outward), [B2] below, then [Lone] below (fewer rows there).
+		expect(rows(map)).toEqual(["B1a", "B1", "Main", "B2", "Lone"]);
+	});
+
+	it("uses the chosen main plotline, else the one with the most scenes", () => {
+		const chapters = [chapter(1, "A", undefined, known), chapter(2, "B", undefined, known), chapter(3, "B", undefined, known)];
+		const plotlines = [plotline("A"), plotline("B")];
+		expect(buildPlotlineMap(story(chapters, plotlines)).lines.find((l) => l.isMain)!.name).toBe("B");
+		const chosen = buildPlotlineMap(story(chapters, plotlines), undefined, { mainPath: "Plotlines/A.md" });
+		expect(chosen.lines.find((l) => l.isMain)!.name).toBe("A");
+		// A chosen plotline with no scenes falls back to the most scenes.
+		const gone = buildPlotlineMap(story(chapters, plotlines), undefined, { mainPath: "Plotlines/Missing.md" });
+		expect(gone.lines.find((l) => l.isMain)!.name).toBe("B");
 	});
 
 	it("joins merged plotlines with connections, and the child takes a parent's track", () => {
@@ -73,5 +100,22 @@ describe("buildPlotlineMap", () => {
 		const map = buildPlotlineMap(story([chapter(1, "A", undefined, known)], [plotline("A", ["A", "Missing"])]));
 		expect(map.lines[0].parents).toEqual([]);
 		expect(map.connections).toEqual([]);
+	});
+});
+
+import { centreOffset } from "../src/model/plotlineMap";
+
+describe("centreOffset", () => {
+	it("moves a short map down so the main line is in the middle", () => {
+		// Main line at 300 in a 600-tall map, 1000-tall view: move 200 down.
+		expect(centreOffset(300, 600, 1000)).toBe(200);
+	});
+	it("never pushes the bottom out of view", () => {
+		// Main line near the top of a 900-tall map: at most 100 of room.
+		expect(centreOffset(50, 900, 1000)).toBe(100);
+	});
+	it("doesn't move a main line that's already below the middle, or a tall map", () => {
+		expect(centreOffset(800, 900, 1000)).toBe(0);
+		expect(centreOffset(300, 1200, 1000)).toBe(0);
 	});
 });

@@ -34,6 +34,8 @@ export interface StoryLoomSettings {
 	storyTitle: string;
 	/** Plotline board zoom, 1 = normal size. */
 	boardZoom: number;
+	/** Path of the plotline note chosen as the main plotline on the board. Empty = the one with the most scenes. */
+	mainPlotline: string;
 }
 
 export const DEFAULT_SETTINGS: StoryLoomSettings = {
@@ -54,6 +56,7 @@ export const DEFAULT_SETTINGS: StoryLoomSettings = {
 	dismissedSuggestions: [],
 	storyTitle: "",
 	boardZoom: 1,
+	mainPlotline: "",
 };
 
 /** Labels and help text shown in the settings tab, in display order. */

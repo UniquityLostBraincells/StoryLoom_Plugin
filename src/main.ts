@@ -148,6 +148,11 @@ export default class StoryLoomPlugin extends Plugin {
 			this.registerEvent(
 				vault.on("rename", (f, oldPath) => {
 					this.moveGraphPosition(oldPath, f.path);
+					if (this.settings.mainPlotline === oldPath) {
+						// The main plotline's note was renamed or moved: keep it the main one.
+						this.settings.mainPlotline = f.path;
+						void this.saveData(this.settings);
+					}
 					if (this.index.isStructural(f)) this.index.requestRebuild();
 				})
 			);
