@@ -9,13 +9,14 @@
  * It never changes the text of a chapter.
  */
 
-import { ItemView, Keymap, MarkdownView, Menu, Notice, TFile, WorkspaceLeaf, setIcon } from "obsidian";
+import { ItemView, Keymap, MarkdownView, Menu, Notice, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import type StoryLoomPlugin from "../main";
 import { NewChapterModal } from "../modals/newChapter";
 import { MergePlotlinesModal, SplitPlotlineModal } from "../modals/plotlineLinks";
-import { CARD_H, CARD_W, type MapCard, type MapLine, buildPlotlineMap } from "../model/plotlineMap";
+import { CARD_H, CARD_W, type MapCard, type MapLine, type MapMetrics, type PlotlineMap, buildPlotlineMap, cardTitle } from "../model/plotlineMap";
 import type { Chapter } from "../model/types";
 import { formatWordCount } from "../model/wordCount";
+import { COMPACT, clampZoom, fitZoomBy, isCompact, metricsForZoom, stepZoom, zoomLabel } from "../model/zoom";
 import { createPlotlineNote } from "../ops/chapters";
 import { unlinkPlotlines } from "../ops/plotlines";
 import { moveItem } from "../ops/renumberPlan";
@@ -26,9 +27,33 @@ const STATUS_LABEL = { idea: "Idea", draft: "Draft", done: "Done" } as const;
 const SVG_NS = "http://www.w3.org/2000/svg";
 /** How far a line reaches past its first and last card. */
 const LINE_OVERHANG = 14;
+/** Height of the sticky chapter header, which doesn't zoom. */
+const HEADER_H = 34;
+/** Card padding, borders (4px left, 1px right), status dot and gap around a compact card's title, plus a little room. */
+const COMPACT_CARD_CHROME = 12 * 2 + 5 + 8 + 8 + 6;
+/** Header column padding (both sides) plus a little room. */
+const HEADER_CHROME = 12 * 2 + 6;
+/** Space between the parts of a header (number, title, badge, word count). */
+const HEADER_GAP = 8;
+
+/** Measures text in the board's own fonts. */
+type Measure = (text: string) => number;
 
 export class BoardView extends ItemView {
 	private scroller: HTMLElement | null = null;
+	/** The current layout. Null when the board is empty. */
+	private map: PlotlineMap | null = null;
+	private zoom = 1;
+	/** A redraw for a zoom change, waiting for the next frame (wheel events come fast). */
+	private zoomFrame: number | null = null;
+	/** Where to keep still while zooming: the map point under the pointer, as fractions. */
+	private zoomAnchor: { fx: number; fy: number; offX: number; offY: number } | null = null;
+
+	/** Remember the zoom for this vault, once it stops changing. */
+	private readonly saveZoom = debounce(() => {
+		this.plugin.settings.boardZoom = this.zoom;
+		void this.plugin.saveData(this.plugin.settings);
+	}, 800, true);
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -51,11 +76,25 @@ export class BoardView extends ItemView {
 
 	async onOpen(): Promise<void> {
 		this.contentEl.addClass("story-loom-board-view");
+		this.zoom = clampZoom(this.plugin.settings.boardZoom ?? 1);
 		this.registerEvent(this.plugin.index.on("changed", () => this.render()));
+		// Ctrl/Cmd + mouse wheel (or a trackpad pinch) zooms around the pointer.
+		this.registerDomEvent(
+			this.contentEl,
+			"wheel",
+			(evt) => {
+				if (!(evt.ctrlKey || evt.metaKey) || !this.scroller?.contains(evt.target as Node)) return;
+				evt.preventDefault();
+				this.setZoom(this.zoom * Math.exp(-evt.deltaY * 0.0015), evt);
+			},
+			{ passive: false }
+		);
 		this.render();
 	}
 
 	async onClose(): Promise<void> {
+		if (this.zoomFrame !== null) cancelAnimationFrame(this.zoomFrame);
+		this.saveZoom.run();
 		this.contentEl.empty();
 	}
 
@@ -81,6 +120,7 @@ export class BoardView extends ItemView {
 				`${snap.chapters.length} ${snap.chapters.length === 1 ? "chapter" : "chapters"} · ${scenes} ${scenes === 1 ? "scene" : "scenes"} · ${snap.plotlines.length} ${snap.plotlines.length === 1 ? "plotline" : "plotlines"}`
 			);
 		}
+		if (snap.chapters.length) this.renderZoomControls(bar);
 		this.toolbarButton(bar, "git-merge", "Merge", "Make one plotline continue from others", () =>
 			new MergePlotlinesModal(this.app, this.plugin).open()
 		);
@@ -91,7 +131,7 @@ export class BoardView extends ItemView {
 		newBtn.addEventListener("click", () => this.newChapter());
 
 		if (snap.chapters.length === 0) {
-			this.scroller = null;
+			this.scroller = this.map = null;
 			const empty = el.createDiv({ cls: "story-loom-board-empty" });
 			setIcon(empty.createDiv({ cls: "story-loom-board-empty-icon" }), "git-merge");
 			empty.createEl("h3", { text: "Start your first chapter" });
@@ -103,7 +143,8 @@ export class BoardView extends ItemView {
 			return;
 		}
 
-		const map = buildPlotlineMap(snap);
+		const map = buildPlotlineMap(snap, this.metricsFor(this.zoom));
+		const compact = isCompact(this.zoom);
 
 		if (map.unused.length) {
 			const row = el.createDiv({ cls: "story-loom-board-unused" });
@@ -118,11 +159,14 @@ export class BoardView extends ItemView {
 
 		// --- Scrolling canvas: sticky chapter header, then the map ---
 		this.scroller = el.createDiv({ cls: "story-loom-board-scroll" });
+		this.makePannable(this.scroller);
 		const header = this.scroller.createDiv({ cls: "story-loom-map-header" });
+		header.toggleClass("is-compact", compact);
 		header.style.width = `${map.width}px`;
 		map.columns.forEach((col, i) => this.renderColumnHeader(header, col.chapter, col.x, col.width, i));
 
 		const canvas = this.scroller.createDiv({ cls: "story-loom-map" });
+		canvas.toggleClass("is-compact", compact);
 		canvas.style.width = `${map.width}px`;
 		canvas.style.height = `${map.height}px`;
 
@@ -145,10 +189,11 @@ export class BoardView extends ItemView {
 		});
 
 		// Merge/split curves first, so lines and cards sit on top.
+		const overhang = this.overhang();
 		for (const c of map.connections) {
-			const x1 = c.x1 + LINE_OVERHANG;
-			const x2 = c.x2 - LINE_OVERHANG;
-			const bend = Math.max(40, Math.abs(x2 - x1) / 2);
+			const x1 = c.x1 + overhang;
+			const x2 = c.x2 - overhang;
+			const bend = Math.max(40 * Math.min(1, this.zoom), Math.abs(x2 - x1) / 2);
 			const path = document.createElementNS(SVG_NS, "path");
 			path.setAttribute("d", `M ${x1} ${c.y1} C ${x1 + bend} ${c.y1}, ${x2 - bend} ${c.y2}, ${x2} ${c.y2}`);
 			path.setAttribute("class", "story-loom-map-link");
@@ -158,8 +203,197 @@ export class BoardView extends ItemView {
 
 		for (const line of map.lines) this.renderLine(svg, canvas, line, map.lines);
 
+		this.map = map;
 		this.scroller.scrollLeft = scrollLeft;
 		this.scroller.scrollTop = scrollTop;
+	}
+
+	// -----------------------------------------------------------------------
+	// Zoom
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Layout sizes for a zoom level. Every column is at least as wide as its
+	 * header needs, so chapter names are never cut off. Zoomed far out, each
+	 * chapter's cards are as wide as its longest scene title.
+	 */
+	private metricsFor(z: number): MapMetrics {
+		const chapters = this.plugin.index.snapshot.chapters;
+		const compact = isCompact(z);
+		const num = this.measure("story-loom-map-header", "story-loom-map-col", "story-loom-board-col-num");
+		const title = this.measure("story-loom-map-header", "story-loom-map-col", "story-loom-board-col-title");
+		const words = this.measure("story-loom-map-header", "story-loom-map-col", "story-loom-board-col-words");
+		const columnMin = new Map<string, number>();
+		for (const c of chapters) {
+			let w = HEADER_CHROME + num(c.number === null ? "–" : String(c.number)) + HEADER_GAP + title(c.title);
+			if (c.duplicateNumber) w += HEADER_GAP + 14;
+			if (!compact) w += HEADER_GAP + words(formatWordCount(c.words));
+			columnMin.set(c.path, Math.ceil(w));
+		}
+		const m: MapMetrics = { ...metricsForZoom(z), columnMin };
+		if (compact) {
+			const cardTitleW = this.measure("story-loom-map is-compact", "story-loom-card", "story-loom-card-title");
+			m.cardWidthFor = new Map(
+				chapters.map((c) => [
+					c.path,
+					Math.min(COMPACT.maxCardW, Math.ceil(COMPACT_CARD_CHROME + Math.max(...c.scenes.map((s) => cardTitleW(cardTitle(s, c)))))),
+				])
+			);
+		}
+		return m;
+	}
+
+	private measureCache = new Map<string, Measure>();
+
+	/**
+	 * A text measurer using the font of an element nested in these classes
+	 * (outermost first), as it is styled on the board right now.
+	 */
+	private measure(...classes: string[]): Measure {
+		const key = classes.join(">");
+		const cached = this.measureCache.get(key);
+		if (cached) return cached;
+		const probe = this.contentEl.createDiv({ cls: "story-loom-measure" });
+		let el: HTMLElement = probe;
+		classes.forEach((cls, i) => (el = i === classes.length - 1 ? el.createSpan({ cls, text: "M" }) : el.createDiv({ cls })));
+		const font = getComputedStyle(el).font;
+		probe.remove();
+		const ctx = document.createElement("canvas").getContext("2d");
+		if (!ctx) return (t) => t.length * 7;
+		ctx.font = font;
+		const fn: Measure = (t) => ctx.measureText(t).width;
+		this.measureCache.set(key, fn);
+		return fn;
+	}
+
+	/** How far a line reaches past its first and last card. */
+	private overhang(): number {
+		return isCompact(this.zoom) ? 6 : LINE_OVERHANG * this.zoom;
+	}
+
+	private zoomLabelEl: HTMLElement | null = null;
+
+	private renderZoomControls(bar: HTMLElement): void {
+		const group = bar.createDiv({ cls: "story-loom-zoom" });
+		const button = (icon: string | null, text: string | null, tip: string, onClick: () => void) => {
+			const b = group.createEl("button", { cls: "story-loom-board-tool", attr: { "aria-label": tip } });
+			if (icon) setIcon(b.createSpan(), icon);
+			if (text) b.createSpan({ text });
+			b.addEventListener("click", onClick);
+			return b;
+		};
+		button("zoom-out", null, "Zoom out (Ctrl + scroll)", () => this.setZoom(stepZoom(this.zoom, -1)));
+		this.zoomLabelEl = button(null, zoomLabel(this.zoom), "Back to 100%", () => this.setZoom(1));
+		this.zoomLabelEl.addClass("story-loom-zoom-level");
+		button("zoom-in", null, "Zoom in (Ctrl + scroll)", () => this.setZoom(stepZoom(this.zoom, 1)));
+		button("maximize", "Fit", "Zoom to show the whole board", () => this.fit());
+	}
+
+	/**
+	 * Change the zoom, keeping the map point under the pointer (or the middle of
+	 * the board) still. The board is laid out again on the next frame.
+	 */
+	private setZoom(z: number, at?: { clientX: number; clientY: number }, then?: () => void): void {
+		const next = clampZoom(z);
+		if (next === this.zoom && !then) return;
+		this.zoom = next;
+		this.saveZoom();
+		this.zoomLabelEl?.querySelector("span")?.setText(zoomLabel(next));
+
+		const sc = this.scroller;
+		const map = this.map;
+		if (sc && map && !this.zoomAnchor) {
+			const r = sc.getBoundingClientRect();
+			const offX = at ? at.clientX - r.left : sc.clientWidth / 2;
+			const offY = at ? at.clientY - r.top : sc.clientHeight / 2;
+			// Remember the point as a fraction of the map; turned back into a scroll position after the new layout.
+			this.zoomAnchor = {
+				fx: (sc.scrollLeft + offX) / map.width,
+				fy: (sc.scrollTop + offY - HEADER_H) / map.height,
+				offX,
+				offY,
+			};
+		}
+		if (this.zoomFrame !== null) cancelAnimationFrame(this.zoomFrame);
+		this.zoomFrame = requestAnimationFrame(() => {
+			this.zoomFrame = null;
+			const anchor = this.zoomAnchor;
+			this.zoomAnchor = null;
+			this.render();
+			const sc2 = this.scroller;
+			const m2 = this.map;
+			if (sc2 && m2 && anchor) {
+				sc2.scrollLeft = Math.max(0, anchor.fx * m2.width - anchor.offX);
+				sc2.scrollTop = Math.max(0, anchor.fy * m2.height + HEADER_H - anchor.offY);
+			}
+			then?.();
+		});
+	}
+
+	private fit(): void {
+		const sc = this.scroller;
+		if (!sc) return;
+		const snap = this.plugin.index.snapshot;
+		const z = fitZoomBy(
+			(z) => buildPlotlineMap(snap, this.metricsFor(z)),
+			sc.clientWidth,
+			sc.clientHeight - HEADER_H
+		);
+		this.setZoom(z, undefined, () => {
+			if (!this.scroller) return;
+			this.scroller.scrollLeft = 0;
+			this.scroller.scrollTop = 0;
+		});
+	}
+
+	// -----------------------------------------------------------------------
+	// Dragging the background to move around
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Press on an empty part of the board and drag to move around. Cards,
+	 * plotline names, chapter headers and buttons keep their own clicks and drags.
+	 * The middle mouse button pans from anywhere.
+	 */
+	private makePannable(sc: HTMLElement): void {
+		let pointerId: number | null = null;
+		let startX = 0;
+		let startY = 0;
+		let startLeft = 0;
+		let startTop = 0;
+
+		sc.addEventListener("pointerdown", (evt) => {
+			const onItem = (evt.target as HTMLElement).closest(
+				".story-loom-card, .story-loom-map-label, .story-loom-map-col, button, a, input"
+			);
+			if (!(evt.button === 1 || (evt.button === 0 && !onItem))) return;
+			// Not on the scrollbars.
+			const r = sc.getBoundingClientRect();
+			if (evt.clientX - r.left >= sc.clientWidth || evt.clientY - r.top >= sc.clientHeight) return;
+			evt.preventDefault();
+			pointerId = evt.pointerId;
+			startX = evt.clientX;
+			startY = evt.clientY;
+			startLeft = sc.scrollLeft;
+			startTop = sc.scrollTop;
+			sc.setPointerCapture(evt.pointerId);
+			sc.addClass("is-panning");
+		});
+		sc.addEventListener("pointermove", (evt) => {
+			if (evt.pointerId !== pointerId) return;
+			sc.scrollLeft = startLeft - (evt.clientX - startX);
+			sc.scrollTop = startTop - (evt.clientY - startY);
+		});
+		const end = (evt: PointerEvent) => {
+			if (evt.pointerId !== pointerId) return;
+			pointerId = null;
+			if (sc.hasPointerCapture(evt.pointerId)) sc.releasePointerCapture(evt.pointerId);
+			sc.removeClass("is-panning");
+		};
+		sc.addEventListener("pointerup", end);
+		sc.addEventListener("pointercancel", end);
+		// No browser "auto-scroll" circle on middle click.
+		sc.addEventListener("auxclick", (evt) => evt.button === 1 && evt.preventDefault());
 	}
 
 	private toolbarButton(bar: HTMLElement, icon: string, text: string, tip: string, onClick: () => void): void {
@@ -301,7 +535,8 @@ export class BoardView extends ItemView {
 		const color = line.color;
 
 		const path = document.createElementNS(SVG_NS, "path");
-		path.setAttribute("d", `M ${line.startX - LINE_OVERHANG} ${line.y} H ${line.endX + LINE_OVERHANG}`);
+		const overhang = this.overhang();
+		path.setAttribute("d", `M ${line.startX - overhang} ${line.y} H ${line.endX + overhang}`);
 		path.setAttribute("class", `story-loom-map-line is-${line.kind}`);
 		if (color) path.style.stroke = color;
 		svg.appendChild(path);
@@ -309,7 +544,14 @@ export class BoardView extends ItemView {
 		// Name above the start of the line.
 		const label = canvas.createDiv({ cls: `story-loom-map-label is-${line.kind}` });
 		label.style.left = `${line.startX}px`;
-		label.style.top = `${line.top + 2}px`;
+		const z = this.zoom;
+		if (isCompact(z) || z === 1) {
+			label.style.top = `${line.top + 2}px`;
+		} else {
+			// Shrinks with the board, like the cards.
+			label.style.top = `${line.top + 2 * z}px`;
+			label.style.transform = `scale(${z})`;
+		}
 		if (color) label.style.setProperty("--sl-line-color", color);
 		label.createSpan({ cls: "story-loom-map-swatch" });
 		label.createSpan({ cls: "story-loom-map-name", text: line.name });
@@ -338,8 +580,17 @@ export class BoardView extends ItemView {
 		const el = canvas.createDiv({ cls: `story-loom-card is-${line.kind}` });
 		el.style.left = `${card.x}px`;
 		el.style.top = `${card.y}px`;
-		el.style.width = `${CARD_W}px`;
-		el.style.height = `${CARD_H}px`;
+		const z = this.zoom;
+		if (isCompact(z)) {
+			// One line: status dot and the whole title, at normal text size.
+			el.style.width = `${card.w}px`;
+			el.style.height = `${card.h}px`;
+		} else {
+			// Drawn at full size and shrunk to the layout's card size.
+			el.style.width = `${CARD_W}px`;
+			el.style.height = `${CARD_H}px`;
+			if (z !== 1) el.style.transform = `scale(${z})`;
+		}
 		if (line.color) el.style.setProperty("--sl-line-color", line.color);
 
 		const top = el.createDiv({ cls: "story-loom-card-top" });

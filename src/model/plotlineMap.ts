@@ -5,7 +5,9 @@
  * ordered by where it starts.
  * Plotlines that continue from others (merges and splits) are joined by curves.
  *
- * Pure, no Obsidian imports, so it can be unit tested. All sizes are in pixels.
+ * Pure, no Obsidian imports, so it can be unit tested. All sizes are in pixels
+ * on screen. The sizes come from MapMetrics, so the board can zoom by laying
+ * the map out again with smaller (or, zoomed far out, compact) sizes.
  */
 
 import { normalizeKey } from "./parser";
@@ -21,6 +23,34 @@ export const TRACK_H = LABEL_H + CARD_H + 56;
 export const PAD_X = 32;
 export const PAD_Y = 20;
 
+/** The sizes a layout uses. DEFAULT_METRICS is the board at 100%. */
+export interface MapMetrics {
+	cardW: number;
+	cardH: number;
+	/** Visible line between two cards. */
+	gapX: number;
+	/** Room above a card for the plotline's name. */
+	labelH: number;
+	/** Space below a track's cards, before the next track's name. */
+	trackGap: number;
+	padX: number;
+	padY: number;
+	/** Wider cards for some chapters (by path), e.g. so titles fit on one line. Never narrower than cardW. */
+	cardWidthFor?: Map<string, number>;
+	/** The least width each chapter's column may have (by path), e.g. so its header name fits. */
+	columnMin?: Map<string, number>;
+}
+
+export const DEFAULT_METRICS: MapMetrics = {
+	cardW: CARD_W,
+	cardH: CARD_H,
+	gapX: SLOT_W - CARD_W,
+	labelH: LABEL_H,
+	trackGap: TRACK_H - LABEL_H - CARD_H,
+	padX: PAD_X,
+	padY: PAD_Y,
+};
+
 export type LineKind = "plotline" | "unknown" | "none";
 
 export interface MapCard {
@@ -30,6 +60,9 @@ export interface MapCard {
 	/** Top-left corner of the card. */
 	x: number;
 	y: number;
+	/** Card size (cards in one chapter's column share a width). */
+	w: number;
+	h: number;
 }
 
 export interface MapLine {
@@ -93,7 +126,7 @@ function lineKeyOf(scene: Scene): { key: string; kind: LineKind; name: string } 
 	return { key: NONE_KEY, kind: "none", name: "No plotline" };
 }
 
-export function buildPlotlineMap(snap: StorySnapshot): PlotlineMap {
+export function buildPlotlineMap(snap: StorySnapshot, m: MapMetrics = DEFAULT_METRICS): PlotlineMap {
 	const plotlineByKey = new Map(snap.plotlines.map((p) => [p.key, p]));
 
 	// --- Group scenes by line and chapter, in reading order. ---
@@ -110,16 +143,22 @@ export function buildPlotlineMap(snap: StorySnapshot): PlotlineMap {
 		}
 	}
 
-	// --- Columns: as wide as the most scenes any one line has in that chapter. ---
+	// --- Columns: room for the most scenes any one line has in that chapter. ---
 	const columns: MapColumn[] = [];
-	let x = PAD_X;
+	const slotOf = new Map<string, { cardW: number; slotW: number; inset: number }>();
+	let x = m.padX;
 	for (const chapter of snap.chapters) {
 		let most = 1;
 		for (const p of pending.values()) most = Math.max(most, p.byChapter.get(chapter.path)?.length ?? 0);
-		columns.push({ chapter, x, width: most * SLOT_W });
-		x += most * SLOT_W;
+		const cardW = Math.max(m.cardW, m.cardWidthFor?.get(chapter.path) ?? 0);
+		const slotW = cardW + m.gapX;
+		const width = Math.max(most * slotW, m.columnMin?.get(chapter.path) ?? 0);
+		// A column made wider for its header keeps its cards in the middle.
+		slotOf.set(chapter.path, { cardW, slotW, inset: (width - most * slotW) / 2 + m.gapX / 2 });
+		columns.push({ chapter, x, width });
+		x += width;
 	}
-	const width = x + PAD_X;
+	const width = x + m.padX;
 	const columnOf = new Map(columns.map((c) => [c.chapter.path, c]));
 
 	// --- Lines with their cards' x positions (y comes after tracks are assigned). ---
@@ -131,8 +170,17 @@ export function buildPlotlineMap(snap: StorySnapshot): PlotlineMap {
 			const scenes = p.byChapter.get(chapter.path);
 			if (!scenes) continue;
 			const col = columnOf.get(chapter.path)!;
+			const slot = slotOf.get(chapter.path)!;
 			scenes.forEach((scene, i) => {
-				cards.push({ scene, chapter, title: cardTitle(scene, chapter), x: col.x + i * SLOT_W + (SLOT_W - CARD_W) / 2, y: 0 });
+				cards.push({
+					scene,
+					chapter,
+					title: cardTitle(scene, chapter),
+					x: col.x + slot.inset + i * slot.slotW,
+					y: 0,
+					w: slot.cardW,
+					h: m.cardH,
+				});
 			});
 		}
 		lines.push({
@@ -145,7 +193,7 @@ export function buildPlotlineMap(snap: StorySnapshot): PlotlineMap {
 			y: 0,
 			top: 0,
 			startX: cards[0].x,
-			endX: cards[cards.length - 1].x + CARD_W,
+			endX: cards[cards.length - 1].x + cards[cards.length - 1].w,
 			cards,
 			parents: [],
 		});
@@ -172,10 +220,11 @@ export function buildPlotlineMap(snap: StorySnapshot): PlotlineMap {
 	);
 	order.forEach((line, i) => (line.track = i));
 
+	const trackH = m.labelH + m.cardH + m.trackGap;
 	for (const line of lines) {
-		line.top = PAD_Y + line.track * TRACK_H;
-		const cardTop = line.top + LABEL_H;
-		line.y = cardTop + CARD_H / 2;
+		line.top = m.padY + line.track * trackH;
+		const cardTop = line.top + m.labelH;
+		line.y = cardTop + m.cardH / 2;
 		for (const c of line.cards) c.y = cardTop;
 	}
 
@@ -199,5 +248,5 @@ export function buildPlotlineMap(snap: StorySnapshot): PlotlineMap {
 	const used = new Set(lines.map((l) => l.key));
 	const unused = snap.plotlines.filter((p) => !used.has(p.key));
 	const tracks = lines.length;
-	return { columns, lines, connections, unused, width, height: PAD_Y * 2 + Math.max(1, tracks) * TRACK_H };
+	return { columns, lines, connections, unused, width, height: m.padY * 2 + Math.max(1, tracks) * trackH };
 }

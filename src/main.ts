@@ -69,6 +69,8 @@ export default class StoryLoomPlugin extends Plugin {
 		});
 
 		this.registerView(BOARD_VIEW_TYPE, (leaf) => new BoardView(leaf, this));
+		// A button in the ribbon (the strip of icons at the window's edge), like "Open graph view".
+		this.addRibbonIcon("git-merge", "Open plotline board", () => void this.openBoard());
 		this.addCommand({
 			id: "open-plotline-board",
 			name: "Open plotline board",

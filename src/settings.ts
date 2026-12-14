@@ -32,6 +32,8 @@ export interface StoryLoomSettings {
 	dismissedSuggestions: string[];
 	/** Title of the compiled manuscript. Empty = the vault's name. */
 	storyTitle: string;
+	/** Plotline board zoom, 1 = normal size. */
+	boardZoom: number;
 }
 
 export const DEFAULT_SETTINGS: StoryLoomSettings = {
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS: StoryLoomSettings = {
 	suggestAfterScenes: 3,
 	dismissedSuggestions: [],
 	storyTitle: "",
+	boardZoom: 1,
 };
 
 /** Labels and help text shown in the settings tab, in display order. */

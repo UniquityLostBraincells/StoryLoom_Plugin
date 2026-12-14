@@ -874,3 +874,67 @@ body.story-loom-is-dragging * {
 	color: var(--text-faint);
 	font-style: italic;
 }
+
+/* Plotline board zoom. The board is laid out again for each zoom level.
+   Down to 60% cards and plotline names are drawn at full size and shrunk;
+   below that ("compact") cards are one line at normal text size. */
+.story-loom-card,
+.story-loom-map-label {
+	transform-origin: 0 0;
+}
+
+.story-loom-map-col {
+	box-sizing: border-box;
+}
+
+.story-loom-zoom {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.story-loom-zoom-level {
+	min-width: 4.5em;
+	justify-content: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.story-loom-map.is-compact .story-loom-card {
+	justify-content: center;
+	padding-top: 0;
+	padding-bottom: 0;
+	border-top: 1px solid var(--background-modifier-border);
+	border-left: 4px solid var(--sl-line-color);
+}
+
+.story-loom-map.is-compact .story-loom-card-meta,
+.story-loom-map.is-compact .story-loom-card-summary {
+	display: none;
+}
+
+.story-loom-map-header.is-compact .story-loom-board-col-words {
+	display: none;
+}
+
+/* Used only to measure text; never seen. */
+.story-loom-measure {
+	position: absolute;
+	visibility: hidden;
+	pointer-events: none;
+	white-space: nowrap;
+}
+
+/* Drag the background to move around. */
+.story-loom-board-scroll {
+	cursor: grab;
+}
+
+.story-loom-board-scroll.is-panning {
+	cursor: grabbing;
+	user-select: none;
+}
+
+.story-loom-board-scroll .story-loom-card,
+.story-loom-board-scroll .story-loom-map-label {
+	cursor: pointer;
+}
