@@ -959,3 +959,17 @@ body.story-loom-is-dragging * {
 .story-loom-main-picker .dropdown {
 	max-width: 180px;
 }
+
+/* Interludes on the plotline board: their own tint, and "Interlude" instead of a number. */
+.story-loom-map-band.is-interlude {
+	fill: color-mix(in srgb, var(--color-purple, #a882ff) 9%, transparent);
+}
+
+.story-loom-map-col.is-interlude {
+	background: color-mix(in srgb, var(--color-purple, #a882ff) 12%, var(--background-primary));
+}
+
+.story-loom-map-col.is-interlude .story-loom-board-col-num {
+	color: var(--color-purple, var(--text-accent));
+	font-style: italic;
+}

@@ -13,6 +13,7 @@ export class NewChapterModal extends Modal {
 	private plotline = "";
 	private summary = "";
 	private createPlotline = true;
+	private interlude = false;
 	private busy = false;
 	private pov!: CharacterListField;
 	private cast!: CharacterListField;
@@ -56,6 +57,12 @@ export class NewChapterModal extends Modal {
 			});
 		});
 		contentEl.appendChild(titleError);
+
+		// --- Interlude (a chapter readers don't see numbered) ---
+		new Setting(contentEl)
+			.setName("Interlude")
+			.setDesc('Shown as "Interlude: Title". It keeps its place in the order, but chapter numbers in the compiled book skip it.')
+			.addToggle((t) => t.setValue(this.interlude).onChange((v) => (this.interlude = v)));
 
 		// --- Plotline (optional, suggests existing, accepts new) ---
 		const plotlineNames = this.index.snapshot.plotlines.map((p) => p.name);
@@ -137,6 +144,7 @@ export class NewChapterModal extends Modal {
 				pov: povs.values,
 				cast: cast.values,
 				summary: this.summary,
+				interlude: this.interlude,
 			});
 
 			const typed = this.plotline.trim();

@@ -131,20 +131,43 @@ export function cleanChapterScenes(text: string): string[] {
 	return scenes;
 }
 
-/** "Chapter 7: The Market", or "The Market" for a chapter with no number. */
-export function chapterLabel(number: number | null, title: string): string {
+/**
+ * "Chapter 7: The Market", "Interlude: The Fire", or just "The Market" for a
+ * chapter with no number. `number` is the number readers see (readerNumbers).
+ */
+export function chapterLabel(number: number | null, title: string, interlude = false): string {
+	if (interlude) return `Interlude: ${title}`;
 	return number === null ? title : `Chapter ${number}: ${title}`;
 }
 
-/** "# Chapter 7: The Market", or "# The Market" for a chapter with no number. */
-export function chapterHeading(number: number | null, title: string): string {
-	return `# ${chapterLabel(number, title)}`;
+/** "# Chapter 7: The Market", "# Interlude: The Fire", or "# The Market". */
+export function chapterHeading(number: number | null, title: string, interlude = false): string {
+	return `# ${chapterLabel(number, title, interlude)}`;
+}
+
+/**
+ * The chapter numbers readers see, for chapters in reading order: each
+ * chapter's own number minus the numbered interludes before it, so interludes
+ * don't use up a number. Gaps in your numbering are kept. Interludes and
+ * unnumbered chapters get null.
+ */
+export function readerNumbers(chapters: { number: number | null; interlude: boolean }[]): (number | null)[] {
+	let interludesBefore = 0;
+	return chapters.map((c) => {
+		if (c.interlude) {
+			if (c.number !== null) interludesBefore++;
+			return null;
+		}
+		return c.number === null ? null : c.number - interludesBefore;
+	});
 }
 
 export const SCENE_SEPARATOR = "* * *";
 
 export interface CompileChapter {
+	/** The number readers see (readerNumbers); ignored for interludes. */
 	number: number | null;
+	interlude?: boolean;
 	title: string;
 	/** The chapter file's whole text, properties included. */
 	text: string;
@@ -156,7 +179,7 @@ export function compileManuscript(chapters: CompileChapter[]): string {
 		chapters
 			.map((c) => {
 				const scenes = cleanChapterScenes(c.text);
-				return [chapterHeading(c.number, c.title), ...(scenes.length ? [scenes.join(`\n\n${SCENE_SEPARATOR}\n\n`)] : [])].join("\n\n");
+				return [chapterHeading(c.number, c.title, c.interlude), ...(scenes.length ? [scenes.join(`\n\n${SCENE_SEPARATOR}\n\n`)] : [])].join("\n\n");
 			})
 			.join("\n\n") + "\n"
 	);

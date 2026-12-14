@@ -110,6 +110,14 @@ export interface Chapter {
 	/** Characters who appear (`cast`). Empty if none is set. */
 	cast: LinkOrText[];
 	where: LinkOrText | null;
+	/** `interlude: true`: shown as "Interlude: Title", and skipped when numbering chapters for readers. */
+	interlude: boolean;
+	/**
+	 * The number readers see: the chapter number minus the interludes before it
+	 * (Chapter 7, Interlude, Chapter 8 for files 07, 08, 09). Null for interludes
+	 * and unnumbered chapters.
+	 */
+	readerNumber: number | null;
 	/** Always at least one scene. */
 	scenes: Scene[];
 	/** True if another chapter has the same number. */

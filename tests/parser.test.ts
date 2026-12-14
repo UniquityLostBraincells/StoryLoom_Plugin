@@ -58,7 +58,7 @@ describe("parseChapterFields", () => {
 	});
 	it("falls back to the file name and defaults", () => {
 		const f = parseChapterFields(null, "03 Into the Woods");
-		expect(f).toEqual({ number: 3, title: "Into the Woods", status: "idea", plotline: null, pov: [], cast: [], where: null });
+		expect(f).toEqual({ number: 3, title: "Into the Woods", status: "idea", plotline: null, pov: [], cast: [], where: null, interlude: false });
 	});
 	it("accepts a chapter number written as text, ignores junk", () => {
 		expect(parseChapterFields({ chapter: "12" }, "x").number).toBe(12);

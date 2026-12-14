@@ -61,7 +61,7 @@ export async function writeManuscript(
 	for (const c of chapters) {
 		const file = app.vault.getAbstractFileByPath(c.path);
 		if (!(file instanceof TFile)) throw new Error(`Couldn't find the chapter "${c.path}".`);
-		parts.push({ number: c.number, title: c.title, text: await app.vault.read(file) });
+		parts.push({ number: c.readerNumber, title: c.title, interlude: c.interlude, text: await app.vault.read(file) });
 	}
 	const content = compileManuscript(parts);
 

@@ -36,6 +36,12 @@ const HEADER_CHROME = 12 * 2 + 6;
 /** Space between the parts of a header (number, title, badge, word count). */
 const HEADER_GAP = 8;
 
+/** What a chapter header shows before the title: its number, or "Interlude". */
+function headerTag(c: Chapter): string {
+	if (c.interlude) return "Interlude";
+	return c.number === null ? "–" : String(c.number);
+}
+
 /** Measures text in the board's own fonts. */
 type Measure = (text: string) => number;
 
@@ -192,15 +198,16 @@ export class BoardView extends ItemView {
 		svg.setAttribute("height", String(canvasH));
 		canvas.appendChild(svg);
 
-		// Shade every other chapter, so a chapter's cards read as a group.
+		// Shade every other chapter, so a chapter's cards read as a group. Interludes get their own tint.
 		map.columns.forEach((col, i) => {
-			if (i % 2 === 0) return;
+			const interlude = col.chapter.interlude;
+			if (i % 2 === 0 && !interlude) return;
 			const r = document.createElementNS(SVG_NS, "rect");
 			r.setAttribute("x", String(col.x));
 			r.setAttribute("y", "0");
 			r.setAttribute("width", String(col.width));
 			r.setAttribute("height", String(canvasH));
-			r.setAttribute("class", "story-loom-map-band");
+			r.setAttribute("class", interlude ? "story-loom-map-band is-interlude" : "story-loom-map-band");
 			svg.appendChild(r);
 		});
 
@@ -289,7 +296,7 @@ export class BoardView extends ItemView {
 		const words = this.measure("story-loom-map-header", "story-loom-map-col", "story-loom-board-col-words");
 		const columnMin = new Map<string, number>();
 		for (const c of chapters) {
-			let w = HEADER_CHROME + num(c.number === null ? "–" : String(c.number)) + HEADER_GAP + title(c.title);
+			let w = HEADER_CHROME + num(headerTag(c)) + HEADER_GAP + title(c.title);
 			if (c.duplicateNumber) w += HEADER_GAP + 14;
 			if (!compact) w += HEADER_GAP + words(formatWordCount(c.words));
 			columnMin.set(c.path, Math.ceil(w));
@@ -470,11 +477,15 @@ export class BoardView extends ItemView {
 	private renderColumnHeader(header: HTMLElement, chapter: Chapter, x: number, width: number, i: number): void {
 		const head = header.createDiv({ cls: "story-loom-map-col" });
 		head.toggleClass("is-alt", i % 2 === 1);
+		head.toggleClass("is-interlude", chapter.interlude);
 		head.style.left = `${x}px`;
 		head.style.width = `${width}px`;
-		head.createSpan({ cls: "story-loom-board-col-num", text: chapter.number === null ? "–" : String(chapter.number) });
+		head.createSpan({ cls: "story-loom-board-col-num", text: headerTag(chapter) });
 		head.createSpan({ cls: "story-loom-board-col-title", text: chapter.title });
-		head.setAttr("aria-label", `Open chapter ${chapter.number ?? ""} ${chapter.title}`.replace(/\s+/g, " "));
+		head.setAttr(
+			"aria-label",
+			(chapter.interlude ? `Open interlude ${chapter.title}` : `Open chapter ${chapter.number ?? ""} ${chapter.title}`).replace(/\s+/g, " ")
+		);
 		if (chapter.duplicateNumber) {
 			const badge = head.createSpan({ cls: "story-loom-board-badge" });
 			setIcon(badge, "alert-triangle");

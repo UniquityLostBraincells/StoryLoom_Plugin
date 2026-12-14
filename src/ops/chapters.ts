@@ -42,6 +42,8 @@ export interface NewChapterInput {
 	/** Characters who appear. */
 	cast: string[];
 	summary: string;
+	/** An interlude: written as `interlude: true`. */
+	interlude?: boolean;
 }
 
 export async function createChapter(
@@ -77,6 +79,7 @@ export async function createChapter(
 	await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
 		fm.chapter = num;
 		fm.title = title;
+		if (input.interlude) fm.interlude = true;
 		if (plotline) fm.plotline = existingPlotline ? existingPlotline.name : plotline;
 		// One POV is written as text, several as a list.
 		if (pov.length === 1) fm.pov = pov[0];

@@ -177,6 +177,14 @@ export interface ChapterFields {
 	pov: LinkOrText[];
 	cast: LinkOrText[];
 	where: LinkOrText | null;
+	/** `interlude: true`: an interlude, not a numbered chapter, for readers. */
+	interlude: boolean;
+}
+
+/** true, "true" or "yes" (any case) count as yes. */
+export function parseFlag(value: unknown): boolean {
+	if (value === true) return true;
+	return typeof value === "string" && ["true", "yes"].includes(value.trim().toLowerCase());
 }
 
 /**
@@ -197,6 +205,7 @@ export function parseChapterFields(
 		pov: parseLinkList(fm.pov),
 		cast: parseLinkList(fm.cast),
 		where: parseLinkOrText(fm.where),
+		interlude: parseFlag(fm.interlude),
 	};
 }
 

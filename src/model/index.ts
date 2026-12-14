@@ -13,6 +13,7 @@ import { assignPlotlineColors } from "./colors";
 import { buildMatcher, findAppearances, proseLines } from "./appearances";
 import { findPairs } from "./together";
 import { blankRanges, countWords } from "./wordCount";
+import { readerNumbers } from "./compile";
 import { findFactions, findFamily, findRelationships } from "./relations";
 import {
 	basenameOf,
@@ -141,10 +142,11 @@ export class StoryIndex extends Events {
 				};
 			});
 			const words = scenes.reduce((sum, s) => sum + s.words, 0);
-			chapters.push({ path: file.path, basename: file.basename, ...fields, scenes, duplicateNumber: false, words });
+			chapters.push({ path: file.path, basename: file.basename, ...fields, scenes, duplicateNumber: false, words, readerNumber: null });
 		}
 
 		chapters.sort(compareChapters);
+		readerNumbers(chapters).forEach((n, i) => (chapters[i].readerNumber = n));
 
 		const counts = new Map<number, number>();
 		for (const c of chapters) {

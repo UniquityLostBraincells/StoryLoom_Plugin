@@ -127,7 +127,7 @@ export class ManuscriptView extends ItemView {
 		const els: HTMLElement[] = [];
 		for (const [i, c] of chapters.entries()) {
 			const scenes = cleanChapterScenes(texts[i]);
-			const label = chapterLabel(c.number, c.title);
+			const label = chapterLabel(c.readerNumber, c.title, c.interlude);
 			const signature = JSON.stringify([label, c.words, scenes]);
 			let d = this.drawn.get(c.path);
 			if (!d || d.signature !== signature) {
@@ -212,7 +212,7 @@ export class ManuscriptView extends ItemView {
 		const menu = new Menu();
 		for (const c of this.shown) {
 			menu.addItem((item) =>
-				item.setTitle(chapterLabel(c.number, c.title)).onClick(() => {
+				item.setTitle(chapterLabel(c.readerNumber, c.title, c.interlude)).onClick(() => {
 					this.drawn.get(c.path)?.el.scrollIntoView({ block: "start" });
 				})
 			);
