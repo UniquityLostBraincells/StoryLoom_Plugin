@@ -12,11 +12,14 @@ import type { StoryLoomSettings } from "../settings";
 import { assignPlotlineColors } from "./colors";
 import { buildMatcher, findAppearances, proseLines } from "./appearances";
 import { findPairs } from "./together";
+import { blankRanges, countWords } from "./wordCount";
 import { findFactions, findFamily, findRelationships } from "./relations";
 import {
 	basenameOf,
 	buildScenes,
 	findBodyStartLine,
+	findSummaryRange,
+	isSceneBreakLine,
 	normalizeKey,
 	splitLines,
 	parseAliases,
@@ -34,7 +37,7 @@ import {
 	type StorySnapshot,
 } from "./types";
 
-const EMPTY: StorySnapshot = { chapters: [], plotlines: [], entities: [], duplicateNumbers: [], pairs: [], family: [], relationships: [], factions: [] };
+const EMPTY: StorySnapshot = { chapters: [], plotlines: [], entities: [], duplicateNumbers: [], words: 0, pairs: [], family: [], relationships: [], factions: [] };
 
 /** How long to wait after the last change before rebuilding. */
 const REBUILD_DELAY_MS = 300;
@@ -123,16 +126,22 @@ export class StoryIndex extends Events {
 			const lines = splitLines(text);
 			const prose = proseLines(lines, findBodyStartLine(lines));
 			const built = buildScenes(file.path, fields, text);
-			const scenes = built.map((s, i) => ({
-				...s,
-				plotlineKey: resolvePlotline(s.plotline),
-				appearances: findAppearances(
-					s,
-					prose.slice(s.line, built[i + 1]?.line ?? lines.length).join("\n"),
-					matcher
-				),
-			}));
-			chapters.push({ path: file.path, basename: file.basename, ...fields, scenes, duplicateNumber: false });
+			// Word counts also leave out each scene's summary callout.
+			const countable = blankRanges(
+				prose,
+				built.flatMap((s) => findSummaryRange(lines, isSceneBreakLine(lines[s.line] ?? "") ? s.line + 1 : s.line) ?? [])
+			);
+			const scenes = built.map((s, i) => {
+				const end = built[i + 1]?.line ?? lines.length;
+				return {
+					...s,
+					plotlineKey: resolvePlotline(s.plotline),
+					appearances: findAppearances(s, prose.slice(s.line, end).join("\n"), matcher),
+					words: countWords(countable.slice(s.line, end).join("\n")),
+				};
+			});
+			const words = scenes.reduce((sum, s) => sum + s.words, 0);
+			chapters.push({ path: file.path, basename: file.basename, ...fields, scenes, duplicateNumber: false, words });
 		}
 
 		chapters.sort(compareChapters);
@@ -156,6 +165,7 @@ export class StoryIndex extends Events {
 			plotlines,
 			entities,
 			duplicateNumbers,
+			words: chapters.reduce((sum, c) => sum + c.words, 0),
 			pairs: findPairs(chapters),
 			family: findFamily(entities),
 			relationships: findRelationships(entities),

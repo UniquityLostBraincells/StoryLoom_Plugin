@@ -15,6 +15,7 @@ import { NewChapterModal } from "../modals/newChapter";
 import { MergePlotlinesModal, SplitPlotlineModal } from "../modals/plotlineLinks";
 import { CARD_H, CARD_W, type MapCard, type MapLine, buildPlotlineMap } from "../model/plotlineMap";
 import type { Chapter } from "../model/types";
+import { formatWordCount } from "../model/wordCount";
 import { createPlotlineNote } from "../ops/chapters";
 import { unlinkPlotlines } from "../ops/plotlines";
 import { moveItem } from "../ops/renumberPlan";
@@ -181,6 +182,7 @@ export class BoardView extends ItemView {
 			setIcon(badge, "alert-triangle");
 			badge.setAttr("aria-label", `Another chapter is also number ${chapter.number}`);
 		}
+		head.createSpan({ cls: "story-loom-board-col-words", text: formatWordCount(chapter.words) });
 		this.makeClickable(head, (evt) => void this.openChapter(chapter, 0, evt));
 		this.makeDraggable(head, i);
 	}

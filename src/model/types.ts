@@ -71,6 +71,8 @@ export interface Scene {
 	status: ChapterStatus;
 	/** Characters, places, factions and lore that appear in this scene (stage 2). */
 	appearances: Appearance[];
+	/** Words of prose in the scene: no properties, scene break line, comments, code or summary (stage 3). */
+	words: number;
 }
 
 /**
@@ -112,6 +114,8 @@ export interface Chapter {
 	scenes: Scene[];
 	/** True if another chapter has the same number. */
 	duplicateNumber: boolean;
+	/** Total words in the chapter's scenes (stage 3). */
+	words: number;
 }
 
 export interface Plotline {
@@ -180,6 +184,8 @@ export interface StorySnapshot {
 	entities: Entity[];
 	/** Chapter numbers used by more than one chapter. */
 	duplicateNumbers: number[];
+	/** Total words in all chapters (stage 3). */
+	words: number;
 	/** Pairs of characters who share scenes, most shared scenes first (stage 2). */
 	pairs: CharacterPair[];
 	/** Family ties as written in character notes (stage 2). Use familyOf() for one character's view, both sides. */

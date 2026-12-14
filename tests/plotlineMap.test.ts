@@ -14,11 +14,11 @@ function chapter(n: number, plot: string | null, body = "Text.", known: string[]
 		const key = s.plotline ? s.plotline.name.toLowerCase() : null;
 		return { ...s, plotlineKey: key && known.includes(key) ? key : null };
 	});
-	return { path, basename: `C${n}`, ...fields, scenes, duplicateNumber: false };
+	return { path, basename: `C${n}`, ...fields, scenes, duplicateNumber: false, words: 0 };
 }
 
 function story(chapters: Chapter[], plotlines: Plotline[]): StorySnapshot {
-	return { chapters, plotlines, entities: [], duplicateNumbers: [], pairs: [], family: [], relationships: [], factions: [] };
+	return { chapters, plotlines, entities: [], duplicateNumbers: [], words: 0, pairs: [], family: [], relationships: [], factions: [] };
 }
 
 describe("buildPlotlineMap", () => {

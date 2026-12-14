@@ -304,20 +304,32 @@ export function findSceneBreaks(text: string): SceneBreak[] {
 const SUMMARY_START = /^\s*>\s*\[!summary\][+-]?\s?(.*)$/i;
 
 /**
+ * The lines of the summary callout that starts a scene (end exclusive), or
+ * null if the scene doesn't start with one. Same rules as findSummaryBlock.
+ */
+export function findSummaryRange(lines: string[], start: number): { start: number; end: number } | null {
+	let i = start;
+	while (i < lines.length && lines[i].trim() === "") i++;
+	if (i >= lines.length || !SUMMARY_START.test(lines[i])) return null;
+	const first = i;
+	for (i++; i < lines.length && /^\s*>/.test(lines[i]); i++);
+	return { start: first, end: i };
+}
+
+/**
  * Read the summary callout that starts a scene, if there is one.
  * `start` is the first line of the scene's text (after the break line or the
  * frontmatter). Blank lines before the callout are skipped; anything else
  * means the scene has no summary.
  */
 export function findSummaryBlock(lines: string[], start: number): string | null {
-	let i = start;
-	while (i < lines.length && lines[i].trim() === "") i++;
-	const first = i < lines.length ? SUMMARY_START.exec(lines[i]) : null;
-	if (!first) return null;
+	const range = findSummaryRange(lines, start);
+	if (!range) return null;
+	const first = SUMMARY_START.exec(lines[range.start])!;
 
 	const parts: string[] = [];
 	if (first[1].trim() !== "") parts.push(first[1].trim());
-	for (i++; i < lines.length && /^\s*>/.test(lines[i]); i++) {
+	for (let i = range.start + 1; i < range.end; i++) {
 		parts.push(lines[i].replace(/^\s*>\s?/, "").trim());
 	}
 	// Keep paragraph breaks, squash everything else.
@@ -337,7 +349,7 @@ export function buildScenes(
 	chapterPath: string,
 	fields: ChapterFields,
 	text: string
-): Omit<Scene, "plotlineKey" | "appearances">[] {
+): Omit<Scene, "plotlineKey" | "appearances" | "words">[] {
 	const lines = splitLines(text);
 	const bodyStart = findBodyStartLine(lines);
 	const breaks = findSceneBreaks(text);
@@ -351,7 +363,7 @@ export function buildScenes(
 		status: fields.status,
 	};
 
-	const scenes: Omit<Scene, "plotlineKey" | "appearances">[] = [];
+	const scenes: Omit<Scene, "plotlineKey" | "appearances" | "words">[] = [];
 
 	const firstBreak = breaks.length > 0 ? breaks[0].line : lines.length;
 	const openingHasText = lines.slice(bodyStart, firstBreak).some((l) => l.trim() !== "");
