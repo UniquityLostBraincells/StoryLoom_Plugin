@@ -11,6 +11,7 @@ import { chapterFileName, padWidth } from "./model/format";
 import { sceneDividerEditorExtension, sceneDividerPostProcessor } from "./views/sceneDivider";
 import { BOARD_VIEW_TYPE, BoardView } from "./views/board";
 import { GRAPH_VIEW_TYPE, GraphView } from "./views/graph";
+import { MANUSCRIPT_VIEW_TYPE, ManuscriptView } from "./views/manuscript";
 import {
 	DEFAULT_SETTINGS,
 	StoryLoomSettingTab,
@@ -85,6 +86,13 @@ export default class StoryLoomPlugin extends Plugin {
 			id: "compile-manuscript",
 			name: "Compile manuscript",
 			callback: () => new CompileModal(this.app, this).open(),
+		});
+
+		this.registerView(MANUSCRIPT_VIEW_TYPE, (leaf) => new ManuscriptView(leaf, this));
+		this.addCommand({
+			id: "open-manuscript",
+			name: "Open manuscript reading view",
+			callback: () => void this.openView(MANUSCRIPT_VIEW_TYPE),
 		});
 
 		console.log("Story Loom loaded");

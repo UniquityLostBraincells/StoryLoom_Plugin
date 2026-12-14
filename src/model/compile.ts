@@ -131,9 +131,14 @@ export function cleanChapterScenes(text: string): string[] {
 	return scenes;
 }
 
+/** "Chapter 7: The Market", or "The Market" for a chapter with no number. */
+export function chapterLabel(number: number | null, title: string): string {
+	return number === null ? title : `Chapter ${number}: ${title}`;
+}
+
 /** "# Chapter 7: The Market", or "# The Market" for a chapter with no number. */
 export function chapterHeading(number: number | null, title: string): string {
-	return number === null ? `# ${title}` : `# Chapter ${number}: ${title}`;
+	return `# ${chapterLabel(number, title)}`;
 }
 
 export const SCENE_SEPARATOR = "* * *";

@@ -819,3 +819,58 @@ body.story-loom-is-dragging * {
 	gap: var(--size-4-1);
 	margin: var(--size-4-2) 0;
 }
+
+/* Manuscript reading view (stage 3). */
+.story-loom-manuscript-view {
+	display: flex;
+	flex-direction: column;
+	padding: 0 !important;
+}
+
+.story-loom-ms-scroll {
+	flex: 1;
+	overflow-y: auto;
+}
+
+.story-loom-ms-page {
+	max-width: var(--file-line-width, 700px);
+	margin: 0 auto;
+	padding: var(--size-4-8) var(--size-4-6) var(--size-4-16);
+	user-select: text;
+}
+
+.story-loom-ms-chapter + .story-loom-ms-chapter {
+	margin-top: var(--size-4-16);
+}
+
+.story-loom-ms-heading {
+	margin-bottom: var(--size-4-6);
+	border-radius: var(--radius-s);
+}
+
+.story-loom-ms-heading h1 {
+	margin: 0;
+}
+
+.story-loom-ms-heading:hover h1,
+.story-loom-ms-heading:focus-visible h1 {
+	color: var(--text-accent);
+}
+
+.story-loom-ms-words {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+.story-loom-ms-break {
+	text-align: center;
+	color: var(--text-muted);
+	letter-spacing: 0.3em;
+	margin: var(--size-4-6) 0;
+}
+
+.story-loom-ms-empty-chapter {
+	color: var(--text-faint);
+	font-style: italic;
+}
